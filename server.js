@@ -53,8 +53,10 @@ function hit(key, ms) {
   if (!h || h.until < Date.now()) hits.set(key, h = { n: 0, until: Date.now() + ms });
   return h;
 }
-// Detrás de un proxy todas las conexiones llegan con la IP del proxy; la real es la última que él agrega.
-const ipOf = req => (process.env.TRUST_PROXY === '1' && String(req.headers['x-forwarded-for'] || '').split(',').pop().trim()) || req.socket.remoteAddress;
+// Detrás de un proxy todas las conexiones llegan con la IP del proxy; la real viene en una cabecera.
+// TRUST_PROXY=1 usa la última IP de X-Forwarded-For; también acepta el nombre de otra cabecera, como x-real-ip.
+const IP_HEADER = process.env.TRUST_PROXY === '1' ? 'x-forwarded-for' : (process.env.TRUST_PROXY || '').toLowerCase();
+const ipOf = req => (IP_HEADER && String(req.headers[IP_HEADER] || '').split(',').pop().trim()) || req.socket.remoteAddress;
 function sweep() {
   const now = Date.now();
   for (const [k, h] of hits) if (h.until < now) hits.delete(k);

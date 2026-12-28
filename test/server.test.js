@@ -5,11 +5,15 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'amigo-')), DATA_FILE = path.j
 const sala = (pin, dias, players) => ({ pin, hostToken: 'h' + pin, createdAt: Date.now() - dias * 864e5, phase: 'lobby', name: 'x', budget: '', date: '', players, excl: [], quiz: null, order: [], step: 0 });
 const ana = { id: 'a', token: 'ta', name: 'Ana', avatar: 0, fact: '', wishes: [], score: 0, opened: false, to: null };
 let proc;
+const boot = async env => {
+  const p = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], { env: { ...process.env, ...env } });
+  await new Promise((ok, no) => { p.stdout.once('data', ok); p.once('exit', () => no(new Error('el servidor no arrancó'))); });
+  return p;
+};
 
 test.before(async () => {
   fs.writeFileSync(DATA_FILE, JSON.stringify([sala('111111', 5, []), sala('222222', 5, [ana]), sala('333333', 91, [ana])]));
-  proc = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], { env: { ...process.env, PORT, DATA_FILE, PUBLIC_URL: 'https://ejemplo.com/', TRUST_PROXY: '1' } });
-  await new Promise((ok, no) => { proc.stdout.once('data', ok); proc.once('exit', () => no(new Error('el servidor no arrancó'))); });
+  proc = await boot({ PORT, DATA_FILE, PUBLIC_URL: 'https://ejemplo.com/', TRUST_PROXY: '1' });
 });
 test.after(async () => { const end = new Promise(ok => proc.once('exit', ok)); proc.kill(); await end; fs.rmSync(dir, { recursive: true, force: true }); });
 
@@ -39,4 +43,13 @@ test('límite de PIN equivocados, y act no revela qué PIN existen', async () =>
   assert.equal((await post('join', { pin: '222222', name: 'C' }, '9.0.0.4')).code, 429);
   assert.equal((await post('join', { pin: '222222', name: 'C' }, '9.0.0.5')).code, 200);
   assert.deepEqual(await post('act', { pin: '1', token: 'x', type: 'draw' }, '9.0.0.4'), await post('act', { pin: '222222', token: 'x', type: 'draw' }, '9.0.0.4'));
+});
+test('TRUST_PROXY acepta otra cabecera (x-real-ip en Railway)', async () => {
+  const p = await boot({ PORT: PORT + 1, DATA_FILE: path.join(dir, 'otra.json'), PUBLIC_URL: '', TRUST_PROXY: 'X-Real-IP' });
+  try {
+    const crear = async (real, xff) => (await fetch(`http://127.0.0.1:${PORT + 1}/api/create`, { method: 'POST', headers: { 'X-Real-IP': real, 'X-Forwarded-For': xff }, body: '{}' })).status;
+    for (let i = 0; i < 10; i++) assert.equal(await crear('9.0.0.1', '1.1.1.' + i), 200);
+    assert.equal(await crear('9.0.0.1', '1.1.1.99'), 429);
+    assert.equal(await crear('9.0.0.2', '1.1.1.99'), 200);
+  } finally { const end = new Promise(ok => p.once('exit', ok)); p.kill(); await end; }
 });

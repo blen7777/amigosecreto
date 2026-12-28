@@ -33,7 +33,7 @@ Sirve cualquier hosting que ejecute Node o Docker, con **una sola instancia** (l
 | `PORT` | Puerto | `3000` |
 | `DATA_FILE` | Archivo donde se guardan las salas | `data/salas.json` |
 | `PUBLIC_URL` | Dirección del QR si el anfitrión entra por `localhost` | IP de la red local |
-| `TRUST_PROXY` | Ponla en `1` si hay un proxy delante (casi todos los hostings); sin ella, los límites cuentan a todos como una sola persona | desactivada |
+| `TRUST_PROXY` | Ponla en `1` si hay un proxy delante (casi todos los hostings), o en el nombre de la cabecera que trae la IP del visitante (`x-real-ip` en Railway); sin ella, los límites cuentan a todos como una sola persona | desactivada |
 
 ```bash
 docker build -t amigo-secreto .
@@ -43,6 +43,13 @@ docker run -p 3000:3000 -v amigo:/data -e PUBLIC_URL=http://192.168.1.50:3000 am
 Cambia `192.168.1.50` por la IP de tu computadora, o por tu dominio. Sin `PUBLIC_URL`, el QR puede llevar la IP interna del contenedor y los celulares no cargarían.
 
 Cada dirección IP puede crear 10 salas por hora y equivocarse de PIN 30 veces cada 10 minutos. No actives `TRUST_PROXY` sin un proxy delante: permitiría saltarse esos límites.
+
+### Railway
+
+1. Crea un servicio desde el repositorio de GitHub. Railway usa el `Dockerfile`.
+2. Agrega un volumen con la ruta `/data`. Sin él, las salas se pierden en cada despliegue.
+3. Copia el contenido de `.env.example` en las variables del servicio.
+4. Genera un dominio público con el puerto `3000` y deja una sola réplica.
 
 ## Privacidad
 
