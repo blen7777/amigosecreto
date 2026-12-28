@@ -128,17 +128,29 @@
     podium: s => wait(s, `Lugar ${s.me.rank} de ${s.count}`, `${s.me.score} puntos. Ahora viene el sorteo: mira la pantalla.`),
     drawing: s => wait(s, 'Mezclando los nombres…', 'En un momento te llega tu regalo.', 'night'),
     drawn(s, u) {
+      if (u.chat && s.me.opened && s.friend) return chat(s, u.chat);
       if (!s.me.opened || !s.friend) return ['shut', 'night', `<div class="solo"><h2>¿A quién le regalas?</h2>${btn('tap', gift(1), 'present', 'aria-label="Abrir el regalo"')}<p data-tap>Que nadie más vea tu pantalla. Tócalo 3 veces.</p></div>`, {}];
-      if (u.covered) return ['cover', 'night', `<div class="solo">${gift(1)}<h2>Tu amigo secreto está guardado</h2>${btn('peek', 'Ver quién es')}</div>`, {}];
+      if (u.covered) return ['cover', 'night', `<div class="solo">${gift(1)}<h2>Tu amigo secreto está guardado</h2>${btn('peek', 'Ver quién es')}<div data-p="in"></div></div>`, { in: inbox(s) }];
       const f = s.friend;
-      return ['open' + u.party, 'red', `${u.party ? confetti() : ''}<div class="solo friend"><p>Le regalas a</p>${gift(f.avatar)}<h2>${esc(f.name)}</h2><div class="wishes" data-p="w"></div><p>${rules(s)}</p><div class="acts">${btn('hide', 'Ocultar', 'ghost')}${btn('edit', 'Editar mis deseos', 'ghost')}</div>${keep(s, u)}</div>`,
-        { w: f.wishes.length ? `<b>Le gustaría</b><ul>${f.wishes.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : '<p>Todavía no ha escrito deseos. Si los agrega, aparecerán aquí.</p>' }];
+      return ['open' + u.party, 'red', `${u.party ? confetti() : ''}<div class="solo friend"><p>Le regalas a</p>${gift(f.avatar)}<h2>${esc(f.name)}</h2><div class="wishes" data-p="w"></div><div class="acts" data-p="notes"></div><p>${rules(s)}</p><div class="acts">${btn('hide', 'Ocultar', 'ghost')}${btn('edit', 'Editar mis deseos', 'ghost')}</div>${keep(s, u)}</div>`,
+        { notes: btn('outbox', 'Mandarle una pista anónima' + fresh(s.notesOut)) + inbox(s), w: f.wishes.length ? `<b>Le gustaría</b><ul>${f.wishes.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : '<p>Todavía no ha escrito deseos. Si los agrega, aparecerán aquí.</p>' }];
     },
     finale(s) {
       const mine = s.finale.pairs.find(p => p[1].id === s.me.id);
       return [mine ? 'yes' : 'no', mine ? 'red' : 'night', mine ? `${confetti()}<div class="solo"><p>Tu amigo secreto era</p>${gift(mine[0].avatar)}<h2>${esc(mine[0].name)}</h2></div>` : `<div class="solo">${gift(s.me.avatar)}<h2>Mira la pantalla</h2><p>Están por revelar quién te regala.</p></div>`, {}];
     },
   };
+  const fresh = n => n.unread > 0 ? ` <span class="new">${plural(n.unread, 'nuevo', 'nuevos')}</span>` : '';
+  const inbox = s => s.notesIn.list.length ? btn('inbox', 'Quien te regala te escribió' + fresh(s.notesIn), 'ghost') : '';
+  function chat(s, side) {
+    const mineOut = side === 'out', n = mineOut ? s.notesOut : s.notesIn, name = esc(s.friend.name);
+    const empty = 'Todavía no hay mensajes. Prueba con: «Pista: hoy nos saludamos».';
+    return ['chat' + side + n.closed, 'night', `<div class="chat"><h2>${mineOut ? 'Pistas para ' + name : 'Quien te regala dice…'}</h2><p>${mineOut ? `${name} no verá quién escribe. ¡No firmes!` : 'No sabrás quién es hasta la revelación. Puedes contestarle.'}</p>
+      <ul class="notes" data-p="list" aria-live="polite"></ul>
+      ${n.closed ? `<p><b>${mineOut ? name + ' prefiere no recibir más pistas.' : 'Ya no recibes pistas.'}</b></p>` : `<form data-form="note" data-side="${side}"><textarea name="text" rows="2" maxlength="200" aria-label="Mensaje" placeholder="${mineOut ? 'Una pista, sin tu nombre' : 'Contéstale…'}"></textarea><button>Enviar</button></form>`}
+      ${mineOut ? '' : btn('mute', n.closed ? 'Volver a recibir pistas' : 'No recibir más pistas', 'text', n.closed ? '' : 'data-sure="¿Seguro?"')}${btn('unchat', 'Volver', 'text')}</div>`,
+    { list: n.list.map(m => `<li class="${m.mine ? 'mine' : ''}"><small>${m.mine ? 'Tú' : mineOut ? name : 'Anónimo'}</small>${esc(m.text)}</li>`).join('') || `<li class="none">${empty}</li>` }];
+  }
   function balloons(s, g) {
     const end = g.over, fell = end && !g.won;
     return ['globos' + g.round + (end ? 'fin' : ''), fell ? 'night' : 'teal', `${g.won ? confetti() : ''}<div class="wait"><p class="hint">Pista: <b>${esc(g.hint)}</b></p><div class="sky ${fell ? 'fell' : ''}" data-p="sky"></div><p class="word" data-p="word"></p><p class="say" role="status" data-p="say"></p>
@@ -186,6 +198,7 @@
         if (s.phase === 'drawing') { drawAt = performance.now() + 5500; u.taps = 0; u.covered = true; u.party = ''; }
         if (s.phase !== 'drawn') u.editing = false;
         if (s.phase !== 'lobby') u.game = null;
+        if (s.phase !== 'drawn') u.chat = null;
         if (host && sound && phase) (SOUND[s.phase] || (['podium', 'drawn'].includes(s.phase) ? SOUND.fanfare : () => {}))();
         phase = s.phase;
       }
@@ -196,8 +209,15 @@
       if (full !== key) {
         rescue();
         shownAt = performance.now();
-        root.innerHTML = `<div class="screen t-${tone} ${host ? 'host' : 'phone'}"><header><b>${esc(s.name)}</b>${host ? `<span>PIN ${s.pin}</span>${btn('sound', sound ? 'Sonido: sí' : 'Sonido: no', 'text')}${conn.demo ? '' : btn('full', 'Pantalla completa', 'text') + btn('link', 'Mi enlace', 'text') + btn('destroy', 'Borrar sala', 'text', 'data-sure="¿Borrar todo para siempre?"')}${exit}` : u.editing ? btn('back', 'Volver', 'text') : `<span>${esc(s.me.name)}</span>${exit}`}</header>${host ? '<div class="claims" role="status" data-p="claims"></div>' : ''}<main>${shell}</main><div class="toast" role="status" hidden></div></div>`;
+        root.innerHTML = `<div class="screen t-${tone} ${host ? 'host' : 'phone'}"><header><b>${esc(s.name)}</b>${host ? `<span>PIN ${s.pin}</span>${btn('sound', sound ? 'Sonido: sí' : 'Sonido: no', 'text')}${conn.demo ? '' : btn('full', 'Pantalla completa', 'text') + btn('link', 'Mi enlace', 'text') + btn('destroy', 'Borrar sala', 'text', 'data-sure="¿Borrar todo para siempre?"')}${exit}` : u.editing ? btn('back', 'Volver', 'text') : `<span>${esc(s.me.name)}</span>${exit}`}</header>${host ? '<div class="claims" role="status" data-p="claims"></div>' : ''}<main>${shell}</main>${host ? '' : '<div class="react" data-p="react"></div>'}<div class="toast" role="status" hidden></div></div>`;
+        root.append(floats);
         key = full; last = {};
+      }
+      if (!host) {
+        const busy = u.editing || u.chat || (s.phase === 'question' && !s.quiz.mine && !s.quiz.picked);
+        parts.react = s.stage && !busy ? out.REACTIONS.map((r, i) => btn('react', r, '', `data-e="${i}" aria-label="Mandar ${r} a la pantalla"`)).join('') : '';
+        const n = u.chat === 'in' ? s.notesIn : u.chat && s.notesOut;
+        if (n && n.unread > 0) setTimeout(() => send('seen', { side: u.chat }));
       }
       if (host) parts.claims = s.claims.map(c => `<div class="claim">${gift(c.avatar)}<p><b>${esc(c.name)}</b> pide volver a entrar desde otro celular. Aprueba solo si en su pantalla dice <b class="code">${c.code}</b></p><div class="acts">${btn('deny', 'Rechazar', 'ghost', `data-id="${esc(c.id)}"`)}${btn('grant', 'Aprobar', '', `data-id="${esc(c.id)}" data-sure="¿Viste el ${c.code} en su celular?"`)}</div></div>`).join('');
       for (const [n, html] of Object.entries(parts)) if (last[n] !== html) {
@@ -207,6 +227,16 @@
       }
       if (host) s.players.forEach(p => { if (!u.seen.has(p.id)) { u.seen.add(p.id); if (sound) SOUND.join(); } });
       tick();
+    }
+    /* Reacciones que suben flotando por la pantalla del anfitrión. */
+    const floats = document.createElement('div');
+    floats.className = 'floats'; floats.setAttribute('aria-hidden', 'true');
+    function float({ e, name }) {
+      if (!out.REACTIONS[e] || floats.childElementCount > 40) return;
+      const i = document.createElement('span'), who = document.createElement('small');
+      i.textContent = out.REACTIONS[e]; who.textContent = name; i.append(who);
+      i.style.left = 4 + Math.random() * 86 + '%'; i.style.setProperty('--tilt', Math.random() * 30 - 15 + 'deg');
+      floats.append(i); setTimeout(() => i.remove(), 3500);
     }
     function tick() {
       root.querySelectorAll('[data-clock]').forEach(e => { e.textContent = Math.max(0, Math.ceil((endAt - performance.now()) / 1000)); });
@@ -235,6 +265,10 @@
       hide() { u.covered = true; paint(s); },
       edit() { u.editing = true; paint(s); },
       exit() { const why = conn.exit(); if (why) say(why); },
+      react(b) { b.classList.remove('sent'); void b.offsetWidth; b.classList.add('sent'); send('react', { e: +b.dataset.e }); },
+      inbox() { u.chat = 'in'; paint(s); },
+      outbox() { u.chat = 'out'; paint(s); },
+      unchat() { u.chat = null; paint(s); },
       play() { u.game = u.balloons = u.balloons || new out.Balloons(); paint(s); },
       quit() { u.game = null; paint(s); },
       again() { u.game.next(); paint(s); },
@@ -264,6 +298,12 @@
       const f = e.target; if (!f.dataset.form) return;
       e.preventDefault();
       if (f.dataset.form === 'exclude') { const r = await send('exclude', { a: f.a.value, b: f.b.value }); if (!r.error) f.reset(); return; }
+      if (f.dataset.form === 'note') {
+        const b = f.querySelector('button'); b.disabled = true;
+        const r = await send('note', { side: f.dataset.side, text: f.text.value });
+        b.disabled = false; if (!r.error) f.reset();
+        return;
+      }
       dirty = false;
       const r = await send('profile', values(f)); if (r.error) dirty = true;
       const m = f.querySelector('[data-saved]'); if (!r.error && m) m.textContent = 'Guardado. Puedes cambiarlo cuando quieras.';
@@ -273,7 +313,7 @@
       dirty = true; f.querySelector('[data-saved]').textContent = '';
     };
     root.addEventListener('input', onInput); root.addEventListener('click', onClick); root.addEventListener('submit', onSubmit);
-    const stop = conn.listen(paint);
+    const stop = conn.listen(paint, float);
     return () => { rescue(); clearInterval(beat); root.removeEventListener('input', onInput); stop && stop(); root.removeEventListener('click', onClick); root.removeEventListener('submit', onSubmit); };
   }
 
@@ -300,5 +340,5 @@
     });
   }
 
-  Object.assign(out, { mountGame, joinForm, gift, esc });
+  Object.assign(out, { REACTIONS: ['🎉', '😂', '😱', '👏', '❤️'], mountGame, joinForm, gift, esc });
 })(window.AmigoSecreto = window.AmigoSecreto || {});

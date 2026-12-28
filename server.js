@@ -21,6 +21,7 @@ function add(pin, make) {
     rand: n => crypto.randomInt(n),
     id: () => crypto.randomBytes(16).toString('hex'),
     changed: () => { if (rooms.get(pin) === entry) { push(entry); save(); } },
+    react: r => { for (const c of entry.clients) if (c.token === entry.room.d.hostToken) c.res.write(`event: react\ndata: ${JSON.stringify(r)}\n\n`); },
   });
   rooms.set(pin, entry);
   return entry;
@@ -101,8 +102,9 @@ const server = http.createServer(async (req, res) => {
         clearInterval(beat);
         entry.clients.delete(c);
         if (p && ![...entry.clients].some(o => entry.room.byToken(o.token) === p)) entry.room.setOnline(p.id, false);
+        if (!p && ![...entry.clients].some(o => o.token === token)) entry.room.setStage(false);
       });
-      if (p) entry.room.setOnline(p.id, true); else res.write(`data: ${JSON.stringify(entry.room.view(token))}\n\n`);
+      if (p) entry.room.setOnline(p.id, true); else entry.room.setStage(true);
       return;
     }
     if (req.method === 'GET' && url.pathname === '/api/info') return json(res, 200, { url: publicUrl() });

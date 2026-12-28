@@ -5,7 +5,7 @@
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%;margin:0}
 body{background:var(--red);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif}
-.app{container-type:inline-size;height:100%;min-height:0}
+.app{position:relative;container-type:inline-size;height:100%;min-height:0}
 .app h1,.app h2,.pin,.pts,.ring strong{font-family:"Lilita One",Figtree,system-ui,sans-serif;font-weight:400;line-height:1.05;margin:0;text-wrap:balance}
 .app p{margin:0}.app ul,.app ol{list-style:none;margin:0;padding:0}[hidden]{display:none!important}
 .screen{position:relative;min-height:100%;display:flex;flex-direction:column;overflow:clip;color:#fff;background:var(--red)}
@@ -105,6 +105,16 @@ button.present,.t-night button.present{background:none;box-shadow:none;width:min
 .claims{display:grid}.claim{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding:10px max(16px,3cqi);background:var(--paper);color:var(--ink)}.claim>.gift{width:44px}.claim p{flex:1 1 260px}.code{font-size:22px}
 .claim button.ghost,.t-yellow .claim button.ghost{background:#fff;box-shadow:inset 0 0 0 2px #2a0a1255}
 .t-yellow .claim button:not(.ghost){background:var(--yellow);color:var(--ink)}.join button.text{justify-self:center}
+
+/* reacciones y pistas */
+.react{position:sticky;bottom:0;z-index:4;display:flex;justify-content:center;gap:8px;padding:8px 12px;background:#0004}.react:empty{display:none}.screen:has([data-form]) .react{position:static}
+.react button,.t-yellow .react button{background:#fff2;box-shadow:none;font-size:26px;padding:4px;min-width:52px}.react .sent{animation:sent .35s}@keyframes sent{50%{transform:translateY(-14px) scale(1.4)}}
+.floats{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:4}.floats span{position:absolute;bottom:14%;display:grid;justify-items:center;font-size:clamp(40px,6cqi,84px);line-height:1.1;animation:rise 3.4s ease-out forwards}
+.floats small{font-size:16px;font-weight:700;background:var(--ink);color:#fff;border-radius:10px;padding:2px 10px}@keyframes rise{from{transform:translateY(60px) scale(.4)}12%{transform:none}70%{opacity:1}to{transform:translateY(-62vh) rotate(var(--tilt));opacity:0}}
+.new{display:inline-block;background:var(--red);color:#fff;border-radius:10px;padding:2px 8px;font-size:14px}.friend .acts{justify-content:center}
+.chat{flex:1;display:flex;flex-direction:column;gap:12px}.chat h2{font-size:30px}.notes{flex:1;display:flex;flex-direction:column;gap:8px;justify-content:flex-end}
+.notes li{align-self:flex-start;max-width:85%;background:var(--paper);color:var(--ink);border-radius:4px 16px 16px 16px;padding:8px 14px;overflow-wrap:anywhere}.notes .mine{align-self:flex-end;background:var(--yellow);border-radius:16px 4px 16px 16px}.notes small{display:block;font-size:13px;font-weight:700}
+.notes .none{align-self:center;background:none;color:inherit;text-align:center}.chat form{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:end}
 
 .offline{position:fixed;z-index:9;top:0;left:0;right:0;padding:8px 16px;text-align:center;font-weight:700;background:var(--ink);color:#fff}.offline:empty{display:none}
 

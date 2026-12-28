@@ -96,3 +96,37 @@ test('las solicitudes se rechazan, vencen y tienen límite', () => {
   for (let i = 0; i < 3; i++) assert(r.recover({ name: 'P1' }).token);
   assert(r.recover({ name: 'P1' }).error); assert(r.recover({ name: 'P2' }).token);
 });
+
+test('pistas: anónimas, ocultas para el anfitrión y los demás, y se pueden silenciar', () => {
+  const { r, host, t } = sala(4);
+  r.act(host, 'draw'); clearTimeout(r.timer); r.d.phase = 'drawn';
+  const g = r.byToken(t[0]), rec = r.player(g.to), otros = r.d.players.filter(p => p !== g && p !== rec);
+  assert(r.act(g.token, 'note', { text: 'hola' }).error); // aún no abre su regalo
+  r.d.players.forEach(p => r.act(p.token, 'open'));
+  assert(r.act(rec.token, 'note', { side: 'in', text: 'quién eres' }).error); // no puede empezar quien recibe
+  assert(r.act(g.token, 'note', { text: 'PISTA secreta' }).ok);
+  const box = r.view(rec.token).notesIn;
+  assert.deepEqual(box, { list: [{ mine: false, text: 'PISTA secreta' }], unread: 1, closed: false });
+  [host, ...otros.map(p => p.token)].forEach(k => assert(!JSON.stringify(r.view(k)).includes('PISTA')));
+  r.act(rec.token, 'seen', { side: 'in' }); assert.equal(r.view(rec.token).notesIn.unread, 0);
+  assert(r.act(rec.token, 'note', { side: 'in', text: 'jaja' }).ok);
+  assert.equal(r.view(g.token).notesOut.unread, 1);
+  r.act(rec.token, 'mute'); assert(r.act(g.token, 'note', { text: 'otra' }).error); r.act(rec.token, 'mute');
+  for (let i = 0; i < 19; i++) assert(r.act(g.token, 'note', { text: 'n' + i }).ok);
+  assert(r.act(g.token, 'note', { text: 'de más' }).error);
+  r.act(host, 'reopen'); assert(!JSON.stringify(r.d).includes('PISTA'));
+});
+test('reacciones: llegan con nombre, tienen freno y no reenvían el estado', () => {
+  const { r, t } = sala(3), got = []; let n = 0;
+  r.h = { ...hooks, changed() { n++; }, react: x => got.push(x) };
+  r.act(t[0], 'react', { e: 1 }); r.act(t[0], 'react', { e: 1 }); r.act(t[1], 'react', { e: 0 });
+  assert.deepEqual(got, [{ e: 1, name: 'P0' }, { e: 0, name: 'P1' }]); assert.equal(n, 0);
+  assert(r.act(t[2], 'react', { e: 99 }).error && r.act(t[2], 'react', { e: 'length' }).error);
+});
+test('una sala guardada antes de las pistas sigue funcionando', () => {
+  const { r, host, t } = sala(3);
+  r.act(host, 'draw'); clearTimeout(r.timer);
+  const d = JSON.parse(JSON.stringify(r.d)); d.players.forEach(p => { ['thread', 'seenIn', 'seenOut', 'muted'].forEach(k => delete p[k]); });
+  const v = new Room(d, hooks); t.forEach(k => v.act(k, 'open'));
+  assert.equal(v.view(t[0]).notesIn.unread, 0); assert(v.act(t[0], 'note', { text: 'a' }).ok);
+});

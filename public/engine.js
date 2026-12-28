@@ -1,6 +1,7 @@
 /* Motor del juego. No sabe nada de red ni de pantalla: lo usan el servidor (Node) y la demo (navegador). */
 (function (out) {
-  const QUESTION_MS = 20000, DRAW_MS = 6500, MAX_ROUNDS = 8, MAX_PLAYERS = 60, AVATARS = 12, CLAIM_MS = 30 * 60000;
+  const QUESTION_MS = 20000, DRAW_MS = 6500, MAX_ROUNDS = 8, MAX_PLAYERS = 60, AVATARS = 12, CLAIM_MS = 30 * 60000, MAX_NOTES = 20;
+  const REACTIONS = ['🎉', '😂', '😱', '👏', '❤️']; // mismo orden que en app.js
   const clean = (v, max) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 
   function shuffle(list, rand) {
@@ -34,11 +35,14 @@
   }
 
   class Room {
-    /* hooks: rand(n) entero 0..n-1 · id() texto único · changed() avisa que hay que reenviar el estado */
+    /* hooks: rand(n) entero 0..n-1 · id() texto único · changed() avisa que hay que reenviar el estado
+       · react({e, name}) opcional: una reacción para la pantalla del anfitrión */
     constructor(data, hooks) {
       this.h = hooks;
       this.d = data;
       this.online = new Set();
+      this.stage = false; // ¿está abierta la pantalla del anfitrión?
+      this.reacted = new Map();
       this.claims = []; // solicitudes para volver a entrar; solo en memoria
       // Tras reiniciar el servidor no quedan temporizadores: se cierra lo que estaba corriendo.
       if (data.phase === 'question') this.closeQuestion();
@@ -96,7 +100,7 @@
       if (!fn) return { error: 'Acción no permitida.' };
       const error = fn.call(this, x, me);
       if (error) return { error };
-      this.h.changed();
+      if (type !== 'react') this.h.changed(); // las reacciones no cambian el estado ni se guardan
       return { ok: true };
     }
 
@@ -118,8 +122,36 @@
           if (!['drawn', 'finale'].includes(this.d.phase)) return 'Todavía no hay sorteo.';
           me.opened = true;
         },
+        react(x, me) {
+          if (!Number.isInteger(x.e) || !REACTIONS[x.e]) return 'Reacción no válida.';
+          const now = Date.now();
+          if (now - (this.reacted.get(me.id) || 0) < 300) return;
+          this.reacted.set(me.id, now);
+          if (this.h.react) this.h.react({ e: x.e, name: me.name });
+        },
+        /* Mensajes entre quien regala (anónimo) y quien recibe. Se guardan en quien regala: thread = [{ g: ¿lo escribió quien regala?, text }] */
+        note(x, me) {
+          if (this.d.phase !== 'drawn') return 'Los mensajes solo funcionan entre el sorteo y la revelación.';
+          if (!me.opened) return 'Primero abre tu regalo.';
+          const g = x.side !== 'in', giver = g ? me : this.giverOf(me), text = clean(x.text, 200);
+          if (!text) return 'Escribe algo primero.';
+          if (g && this.player(me.to).muted) return 'Esa persona prefiere no recibir más pistas.';
+          giver.thread = giver.thread || [];
+          if (!g && !giver.thread.length) return 'Espera a que te escriban primero.';
+          if (giver.thread.filter(m => m.g === g).length >= MAX_NOTES) return `Llegaste al máximo de ${MAX_NOTES} mensajes.`;
+          giver.thread.push({ g, text });
+        },
+        seen(x, me) {
+          if (this.d.phase !== 'drawn' || !me.opened) return;
+          if (x.side === 'in') me.seenIn = this.notes(me, 'in').filter(m => !m.mine).length;
+          else me.seenOut = this.notes(me, 'out').filter(m => !m.mine).length;
+        },
+        mute(x, me) { me.muted = !me.muted; },
       };
     }
+
+    giverOf(me) { return this.d.players.find(p => p.to === me.id); }
+    notes(me, side) { const g = side !== 'in'; return ((g ? me : this.giverOf(me)).thread || []).map(m => ({ mine: m.g === g, text: m.text })); }
 
     get hostActs() {
       const lobby = d => d.phase !== 'lobby' && 'Eso solo se puede en la sala de espera.';
@@ -172,7 +204,7 @@
           if (d.players.length < 3) return 'Hacen falta al menos 3 personas.';
           const to = pair(d.players.map(p => p.id), d.excl, this.h.rand);
           if (!to) return 'Con esas restricciones no hay sorteo posible. Quita alguna.';
-          d.players.forEach(p => { p.to = to[p.id]; p.opened = false; });
+          d.players.forEach(p => { p.to = to[p.id]; p.opened = false; this.clearNotes(p); });
           d.phase = 'drawing';
           this.later(() => { d.phase = 'drawn'; }, DRAW_MS);
         },
@@ -193,7 +225,7 @@
         reopen() {
           const d = this.d;
           if (!['podium', 'drawn', 'finale'].includes(d.phase)) return 'Ahora no se puede.';
-          d.players.forEach(p => { p.to = null; p.opened = false; });
+          d.players.forEach(p => { p.to = null; p.opened = false; this.clearNotes(p); });
           Object.assign(d, { phase: 'lobby', quiz: null, order: [], step: 0 });
         },
       };
@@ -230,6 +262,8 @@
       d.phase = 'answer';
     }
 
+    clearNotes(p) { p.thread = []; p.seenIn = p.seenOut = 0; p.muted = false; }
+    setStage(on) { this.stage = on; this.h.changed(); }
     setOnline(id, on) {
       on ? this.online.add(id) : this.online.delete(id);
       if (!on) this.maybeClose();
@@ -267,12 +301,18 @@
         v.excl = d.excl.map(e => e.map(face));
         if (d.phase === 'lobby') v.possible = d.players.length < 3 || !!pair(d.players.map(p => p.id), d.excl, this.h.rand);
       } else {
+        v.stage = this.stage;
         v.me = { id: me.id, name: me.name, avatar: me.avatar, fact: me.fact, wishes: me.wishes, score: me.score, rank: ranked.indexOf(me) + 1, opened: me.opened };
         if (me.opened && me.to) { const f = this.player(me.to); v.friend = { ...face(f.id), wishes: f.wishes }; }
+        if (d.phase === 'drawn' && me.opened) {
+          const chat = (side, seen) => { const list = this.notes(me, side); return { list, unread: list.filter(m => !m.mine).length - (seen || 0) }; };
+          v.notesOut = { ...chat('out', me.seenOut), closed: !!this.player(me.to).muted };
+          v.notesIn = { ...chat('in', me.seenIn), closed: !!me.muted }; // nunca dice quién escribe
+        }
       }
       return v;
     }
   }
 
-  Object.assign(out, { Room, pair, AVATARS });
+  Object.assign(out, { Room, pair, AVATARS, REACTIONS });
 })(typeof module !== 'undefined' ? module.exports : (window.AmigoSecreto = {}));

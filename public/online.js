@@ -31,12 +31,13 @@
         home('Saliste de la sala. Puedes volver desde «Tus salas».');
       },
       send: (type, data) => { if (type === 'destroy') deleting = true; return post('act', { pin: ses.pin, token: ses.token, type, data }); },
-      listen(cb) {
+      listen(cb, onReact) {
         let es, retry, wait = 1000;
         const open = () => {
           es = new EventSource(`/api/live?pin=${ses.pin}&token=${ses.token}`);
           es.onopen = () => { wait = 1000; online(true); };
           es.onmessage = e => cb(JSON.parse(e.data));
+          es.addEventListener('react', e => onReact(JSON.parse(e.data)));
           es.onerror = () => { // reconecta solo si se corta la red, pero no si el servidor responde con error (502 al reiniciar)
             online(false);
             if (es.readyState === EventSource.CLOSED) { clearTimeout(retry); retry = setTimeout(open, wait); wait = Math.min(wait * 2, 15000); }
