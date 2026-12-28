@@ -89,6 +89,8 @@ button.present,.t-night button.present{background:none;box-shadow:none;width:min
 .pinbox{font-size:28px;font-weight:800;text-align:center}
 .faces{grid-template-columns:repeat(6,minmax(0,1fr))}.faces legend{grid-column:1/-1}.faces label{border-radius:12px;padding:5px;border:3px solid transparent;cursor:pointer;position:relative}.faces input{position:absolute;opacity:0;inset:0;min-height:0;height:100%}.faces label:has(:checked){border-color:var(--red);background:#fff}.faces label:has(:focus-visible){outline:3px solid var(--ink)}
 
+.offline{position:fixed;z-index:9;top:0;left:0;right:0;padding:8px 16px;text-align:center;font-weight:700;background:var(--ink);color:#fff}.offline:empty{display:none}
+
 /* inicio */
 .home main{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:0 5cqi;padding-top:0}
 .hero{display:flex;flex-direction:column;justify-content:center;gap:18px;font-size:20px;padding-block:32px}.hero h1{font-size:clamp(56px,11cqi,150px);line-height:.92}

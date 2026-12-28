@@ -11,6 +11,11 @@
   const forget = t => { write(localStorage, 'as_salas', saved().filter(x => x.token !== t)); write(sessionStorage, 'as_actual', null); };
   let base = location.origin, unmount;
 
+  const offline = document.createElement('div');
+  offline.className = 'offline'; offline.setAttribute('role', 'status');
+  document.body.append(offline);
+  const online = ok => { offline.textContent = ok ? '' : 'Sin conexión. Reconectando…'; };
+
   function enter(ses) {
     write(localStorage, 'as_salas', [ses, ...saved().filter(x => x.token !== ses.token)].slice(0, 8));
     write(sessionStorage, 'as_actual', ses);
@@ -19,12 +24,28 @@
     unmount = A.mountGame(root, {
       joinUrl: `${base}/?pin=${ses.pin}`,
       link: () => `${base}/#${ses.pin}.${ses.token}`,
+      exit() {
+        if (!saved().some(x => x.token === ses.token)) return 'Este navegador no guarda salas. Copia tu enlace antes de cerrar la página.';
+        write(sessionStorage, 'as_actual', null);
+        home('Saliste de la sala. Puedes volver desde «Tus salas».');
+      },
       send: (type, data) => post('act', { pin: ses.pin, token: ses.token, type, data }),
       listen(cb) {
-        const es = new EventSource(`/api/live?pin=${ses.pin}&token=${ses.token}`); // reconecta solo
-        es.onmessage = e => cb(JSON.parse(e.data));
-        es.addEventListener('gone', () => { es.close(); forget(ses.token); home('Esa sala ya no existe o el anfitrión te quitó de ella.'); });
-        return () => es.close();
+        let es, retry, wait = 1000;
+        const open = () => {
+          es = new EventSource(`/api/live?pin=${ses.pin}&token=${ses.token}`);
+          es.onopen = () => { wait = 1000; online(true); };
+          es.onmessage = e => cb(JSON.parse(e.data));
+          es.onerror = () => { // reconecta solo si se corta la red, pero no si el servidor responde con error (502 al reiniciar)
+            online(false);
+            if (es.readyState === EventSource.CLOSED) { clearTimeout(retry); retry = setTimeout(open, wait); wait = Math.min(wait * 2, 15000); }
+          };
+          es.addEventListener('gone', gone);
+        };
+        const stop = () => { clearTimeout(retry); es.close(); online(true); };
+        const gone = () => { stop(); forget(ses.token); home('Esa sala ya no existe o el anfitrión te quitó de ella.'); };
+        open();
+        return stop;
       },
     });
   }

@@ -87,10 +87,10 @@
       }];
     },
     question: s => [s.quiz.n, 'yellow', `<div class="qhead"><p>Ronda ${s.quiz.n} de ${s.quiz.total} · ¿Quién lo escribió?</p><div class="clock"><i style="animation-duration:${s.quiz.left}ms"></i></div></div>
-      <blockquote>${esc(s.quiz.text)}</blockquote>${options(s.quiz, 'div')}<footer class="bar-end"><p data-p="n" role="status"></p><div class="acts">${btn('next', 'Cerrar respuestas', 'ghost')}</div></footer>`,
+      <blockquote>${esc(s.quiz.text)}</blockquote>${options(s.quiz, 'div')}<footer class="bar-end"><p data-p="n" role="status"></p><div class="acts">${btn('next', 'Cerrar respuestas', 'ghost', `data-from="question${s.quiz.n}"`)}</div></footer>`,
       { n: `<span data-clock></span> s · Respondieron ${s.quiz.answered} de ${s.quiz.voters}` }],
     answer: s => [s.quiz.n, 'yellow', `<div class="qhead"><p>Lo escribió <b>${esc((s.quiz.options.find(o => o.id === s.quiz.author) || {}).name)}</b></p></div><blockquote class="small">${esc(s.quiz.text)}</blockquote>${options(s.quiz, 'div')}${board(s.top.slice(0, 3))}
-      <footer class="bar-end"><p></p><div class="acts">${btn('next', s.quiz.n < s.quiz.total ? 'Siguiente ronda' : 'Ver el podio')}</div></footer>`, {}],
+      <footer class="bar-end"><p></p><div class="acts">${btn('next', s.quiz.n < s.quiz.total ? 'Siguiente ronda' : 'Ver el podio', '', `data-from="answer${s.quiz.n}"`)}</div></footer>`, {}],
     podium: s => ['', 'red', `${confetti()}<h2>Quien mejor conoce al grupo</h2><ol class="podium">${s.top.slice(0, 3).map(p => `<li>${gift(p.avatar)}<b>${esc(p.name)}</b><em>${p.score}</em></li>`).join('')}</ol>
       <footer class="bar-end"><p>Ahora sí: el sorteo.</p><div class="acts">${btn('reopen', 'Volver a la sala', 'ghost')}${btn('draw', 'Sortear')}</div></footer>`, {}],
     drawing: s => ['', 'night', `<div class="ring">${s.players.slice(0, 16).map((p, i, a) => `<span style="--a:${360 / a.length * i}deg">${gift(p.avatar)}</span>`).join('')}<strong data-count>5</strong></div><p class="mid">Mezclando los nombres…</p>`, {}],
@@ -101,10 +101,10 @@
       { crowd: s.players.map(p => `<li class="person">${gift(p.avatar, p.opened)}<b>${esc(p.name)}</b><small>${p.opened ? 'Ya lo abrió' : p.online ? 'Sin abrir' : 'Sin conexión'}</small></li>`).join(''), n: `${n} de ${s.count} ya abrieron su regalo` }];
     },
     finale(s) {
-      const f = s.finale, last = f.pairs[f.pairs.length - 1], end = f.pairs.length === f.total && !f.now;
+      const f = s.finale, last = f.pairs[f.pairs.length - 1], end = f.step === f.total * 2;
       const duo = (a, b) => `<div class="duo"><div>${gift(a.avatar)}<b>${esc(a.name)}</b></div><p>le regala a</p><div>${b ? gift(b.avatar) + `<b>${esc(b.name)}</b>` : '<span class="who">?</span><b>…</b>'}</div></div>`;
-      return [f.pairs.length + (f.now ? 'q' : 'a'), f.now ? 'night' : 'red', `${f.now ? '' : confetti()}${f.now ? duo(f.now) : duo(...last)}${end ? `<ul class="chain">${f.pairs.map(([a, b]) => `<li>${esc(a.name)} → ${esc(b.name)}</li>`).join('')}</ul>` : ''}
-        <footer class="bar-end"><p>${f.pairs.length} de ${f.total} reveladas</p><div class="acts">${end ? btn('reopen', 'Jugar otra vez', '', 'data-sure="¿Borrar este sorteo?"') : btn('reveal', f.now ? 'Revelar' : f.pairs.length < f.total ? 'Siguiente' : 'Ver todas')}</div></footer>`, {}];
+      return ['paso' + f.step, f.now ? 'night' : 'red', `${f.now ? '' : confetti()}${end ? '<h2>Todas las parejas</h2>' : f.now ? duo(f.now) : duo(...last)}${end ? `<ul class="chain">${f.pairs.map(([a, b]) => `<li>${esc(a.name)} → ${esc(b.name)}</li>`).join('')}</ul>` : ''}
+        <footer class="bar-end"><p>${f.pairs.length} de ${f.total} reveladas</p><div class="acts">${end ? btn('reopen', 'Jugar otra vez', '', 'data-sure="¿Borrar este sorteo?"') : btn('reveal', f.now ? 'Revelar' : f.pairs.length < f.total ? 'Siguiente' : 'Ver todas', '', `data-from="paso${f.step}"`)}</div></footer>`, {}];
     },
   };
 
@@ -148,7 +148,7 @@
   /* ---------- montaje ---------- */
   function mountGame(root, conn) {
     const u = { seen: new Set(), covered: true, party: '', editing: false, taps: 0 };
-    let key, last = {}, s, endAt = 0, drawAt = 0, phase, sound = false;
+    let key, last = {}, s, endAt = 0, drawAt = 0, phase, sound = false, dirty = false, shownAt = 0;
     root.classList.add('app');
     root.innerHTML = '<div class="screen t-red"><p class="mid">Conectando…</p></div>';
 
@@ -159,6 +159,14 @@
       clearTimeout(say.t); say.t = setTimeout(() => { t.hidden = true; }, link ? 15000 : 4000);
     };
     const send = async (type, data) => { const r = await conn.send(type, data); if (r.error) say(r.error); return r; };
+
+    const values = f => ({ fact: f.fact.value, wishes: [...f.querySelectorAll('[name=wish]')].map(i => i.value) });
+    // Antes de quitar el formulario de la pantalla, guarda lo que la persona no alcanzó a guardar.
+    function rescue() {
+      const f = dirty && root.querySelector('[data-form=profile]');
+      dirty = false;
+      if (f) { const data = values(f); setTimeout(() => send('profile', data)); }
+    }
 
     function paint(next) {
       s = next;
@@ -172,9 +180,12 @@
       }
       const [k, tone, shell, parts] = host ? HOST[s.phase](s, u, conn)
         : u.editing ? profile(s, 'Quien te regala verá los cambios.') : PLAY[s.phase](s, u);
+      const exit = conn.exit ? btn('exit', 'Salir', 'text') : '';
       const full = s.phase + '|' + k + (u.editing ? '|edit' : '');
       if (full !== key) {
-        root.innerHTML = `<div class="screen t-${tone} ${host ? 'host' : 'phone'}"><header><b>${esc(s.name)}</b>${host ? `<span>PIN ${s.pin}</span>${btn('sound', sound ? 'Sonido: sí' : 'Sonido: no', 'text')}${conn.demo ? '' : btn('full', 'Pantalla completa', 'text') + btn('link', 'Mi enlace', 'text')}` : u.editing ? btn('back', 'Volver', 'text') : `<span>${esc(s.me.name)}</span>`}</header><main>${shell}</main><div class="toast" role="status" hidden></div></div>`;
+        rescue();
+        shownAt = performance.now();
+        root.innerHTML = `<div class="screen t-${tone} ${host ? 'host' : 'phone'}"><header><b>${esc(s.name)}</b>${host ? `<span>PIN ${s.pin}</span>${btn('sound', sound ? 'Sonido: sí' : 'Sonido: no', 'text')}${conn.demo ? '' : btn('full', 'Pantalla completa', 'text') + btn('link', 'Mi enlace', 'text')}${exit}` : u.editing ? btn('back', 'Volver', 'text') : `<span>${esc(s.me.name)}</span>${exit}`}</header><main>${shell}</main><div class="toast" role="status" hidden></div></div>`;
         key = full; last = {};
       }
       for (const [n, html] of Object.entries(parts)) if (last[n] !== html) {
@@ -211,28 +222,36 @@
       peek() { u.covered = false; u.party = ''; paint(s); },
       hide() { u.covered = true; paint(s); },
       edit() { u.editing = true; paint(s); },
+      exit() { const why = conn.exit(); if (why) say(why); },
       back() { u.editing = false; paint(s); },
     };
     const onClick = e => {
       const b = e.target.closest('[data-do]'); if (!b || b.disabled) return;
       const act = b.dataset.do;
+      // El segundo toque de un doble clic no debe caer en el botón de la pantalla que acaba de aparecer.
+      if (s.role === 'host' && !LOCAL[act] && performance.now() - shownAt < 700) return;
       if (b.dataset.sure && !b.dataset.armed) { // confirmar con un segundo toque
         const was = b.textContent; b.dataset.armed = 1; b.textContent = b.dataset.sure;
         setTimeout(() => { if (b.isConnected) { delete b.dataset.armed; b.textContent = was; } }, 4000);
         return;
       }
-      if (LOCAL[act]) LOCAL[act](b); else send(act, { id: b.dataset.id, a: b.dataset.a, b: b.dataset.b });
+      if (LOCAL[act]) LOCAL[act](b); else send(act, { id: b.dataset.id, a: b.dataset.a, b: b.dataset.b, from: b.dataset.from });
     };
     const onSubmit = async e => {
       const f = e.target; if (!f.dataset.form) return;
       e.preventDefault();
       if (f.dataset.form === 'exclude') { const r = await send('exclude', { a: f.a.value, b: f.b.value }); if (!r.error) f.reset(); return; }
-      const r = await send('profile', { fact: f.fact.value, wishes: [...f.querySelectorAll('[name=wish]')].map(i => i.value) });
+      dirty = false;
+      const r = await send('profile', values(f)); if (r.error) dirty = true;
       const m = f.querySelector('[data-saved]'); if (!r.error && m) m.textContent = 'Guardado. Puedes cambiarlo cuando quieras.';
     };
-    root.addEventListener('click', onClick); root.addEventListener('submit', onSubmit);
+    const onInput = e => {
+      const f = e.target.closest('[data-form=profile]'); if (!f) return;
+      dirty = true; f.querySelector('[data-saved]').textContent = '';
+    };
+    root.addEventListener('input', onInput); root.addEventListener('click', onClick); root.addEventListener('submit', onSubmit);
     const stop = conn.listen(paint);
-    return () => { clearInterval(beat); stop && stop(); root.removeEventListener('click', onClick); root.removeEventListener('submit', onSubmit); };
+    return () => { rescue(); clearInterval(beat); root.removeEventListener('input', onInput); stop && stop(); root.removeEventListener('click', onClick); root.removeEventListener('submit', onSubmit); };
   }
 
   /* Formulario de entrada. onJoin({pin,name,avatar}) devuelve {error} si algo falla. */

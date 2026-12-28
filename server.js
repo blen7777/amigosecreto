@@ -4,14 +4,15 @@ const { Room } = require('./public/engine.js');
 
 const PORT = process.env.PORT || 3000;
 const DATA = process.env.DATA_FILE || path.join(__dirname, 'data', 'salas.json');
-const KEEP_DAYS = 90, MAX_ROOMS = 2000;
+const KEEP_DAYS = 90, EMPTY_DAYS = 3, MAX_ROOMS = 2000;
+const MAX_CREATE = 10, MAX_BAD_PINS = 30; // por dirección IP: salas por hora y PIN equivocados cada 10 minutos
 const rooms = new Map(); // pin -> { room, clients:Set<{res, token, pid}> }
 
 const lan = () => {
   const all = Object.values(os.networkInterfaces()).flat().filter(i => i.family === 'IPv4' && !i.internal).map(i => i.address);
   return all.find(a => a.startsWith('192.168.')) || all.find(a => a.startsWith('10.')) || all[0];
 };
-const publicUrl = () => process.env.PUBLIC_URL || (lan() ? `http://${lan()}:${PORT}` : `http://localhost:${PORT}`);
+const publicUrl = () => (process.env.PUBLIC_URL || '').replace(/\/+$/, '') || (lan() ? `http://${lan()}:${PORT}` : `http://localhost:${PORT}`);
 
 /* ---------- salas ---------- */
 function add(pin, make) {
@@ -45,6 +46,31 @@ if (fs.existsSync(DATA))
   for (const d of JSON.parse(fs.readFileSync(DATA, 'utf8')))
     if (Date.now() - d.createdAt < KEEP_DAYS * 864e5) add(d.pin, h => new Room(d, h));
 
+/* ---------- limpieza y límites ---------- */
+const hits = new Map(); // clave -> { n, until }
+function hit(key, ms) {
+  let h = hits.get(key);
+  if (!h || h.until < Date.now()) hits.set(key, h = { n: 0, until: Date.now() + ms });
+  return h;
+}
+// Detrás de un proxy todas las conexiones llegan con la IP del proxy; la real es la última que él agrega.
+const ipOf = req => (process.env.TRUST_PROXY === '1' && String(req.headers['x-forwarded-for'] || '').split(',').pop().trim()) || req.socket.remoteAddress;
+function sweep() {
+  const now = Date.now();
+  for (const [k, h] of hits) if (h.until < now) hits.delete(k);
+  let removed = false;
+  for (const [pin, e] of rooms) {
+    const days = (now - e.room.d.createdAt) / 864e5;
+    if (days < KEEP_DAYS && (days < EMPTY_DAYS || e.room.d.players.length || e.clients.size)) continue;
+    rooms.delete(pin); removed = true;
+    clearTimeout(e.room.timer);
+    for (const c of e.clients) c.res.end('event: gone\ndata: {}\n\n');
+  }
+  if (removed) save();
+}
+sweep();
+setInterval(sweep, 600000).unref();
+
 /* ---------- http ---------- */
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2' };
 const FILES = new Set(fs.readdirSync(path.join(__dirname, 'public')));
@@ -56,8 +82,8 @@ const readBody = req => new Promise((ok, no) => {
 });
 
 const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url, 'http://x');
   try {
+    const url = new URL(req.url, 'http://x'); // lanza error con direcciones como «//»
     if (req.method === 'GET' && url.pathname === '/api/live') {
       const entry = rooms.get(url.searchParams.get('pin')), token = url.searchParams.get('token');
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', 'X-Accel-Buffering': 'no' });
@@ -77,15 +103,24 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && url.pathname.startsWith('/api/')) {
       const b = await readBody(req), entry = rooms.get(String(b.pin));
       if (url.pathname === '/api/create') {
+        const h = hit('crear ' + ipOf(req), 3600000);
+        if (h.n >= MAX_CREATE) return json(res, 429, { error: 'Creaste muchas salas seguidas. Espera una hora.' });
         if (rooms.size >= MAX_ROOMS) return json(res, 503, { error: 'Hay demasiadas salas abiertas.' });
+        h.n++;
         let pin; do pin = String(crypto.randomInt(100000, 1000000)); while (rooms.has(pin));
         const e = add(pin, h => Room.create(b, pin, h));
         save();
         return json(res, 200, { pin, token: e.room.d.hostToken });
       }
-      if (!entry) return json(res, 404, { error: 'No existe una sala con ese PIN.' });
-      if (url.pathname === '/api/join') { const r = entry.room.join(b); return json(res, r.error ? 400 : 200, r); }
-      if (url.pathname === '/api/act') { const r = entry.room.act(String(b.token), String(b.type), b.data || {}); return json(res, r.error ? 400 : 200, r); }
+      if (url.pathname === '/api/join') {
+        const h = hit('pin ' + ipOf(req), 600000);
+        if (h.n >= MAX_BAD_PINS) return json(res, 429, { error: 'Demasiados intentos. Espera unos minutos.' });
+        if (!entry) { h.n++; return json(res, 404, { error: 'No existe una sala con ese PIN.' }); }
+        const r = entry.room.join(b);
+        return json(res, r.error ? 400 : 200, r);
+      }
+      // Misma respuesta si falla el PIN o la clave: así no sirve para averiguar qué PIN existen.
+      if (url.pathname === '/api/act') { const r = entry ? entry.room.act(String(b.token), String(b.type), b.data || {}) : { error: 'Acción no permitida.' }; return json(res, r.error ? 400 : 200, r); }
     }
     const file = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
     if (req.method === 'GET' && FILES.has(file)) {

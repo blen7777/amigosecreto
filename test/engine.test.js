@@ -59,3 +59,18 @@ test('partida completa: ronda, puntos, sorteo y revelación', () => {
   let n = 0; while (r.act(host, 'reveal').ok) n++;
   assert.equal(n, 8); assert.equal(r.view(host).finale.pairs.length, 4);
 });
+
+test('un clic tardío o doble no se salta pantallas', () => {
+  const { r, host } = sala(4);
+  r.act(host, 'quiz');
+  r.closeQuestion(); // el reloj vence justo antes del clic en «Cerrar respuestas»
+  r.act(host, 'next', { from: 'question1' });
+  assert.equal(r.d.phase, 'answer'); assert.equal(r.d.quiz.i, 0);
+  r.act(host, 'next', { from: 'answer1' }); r.act(host, 'next', { from: 'answer1' });
+  assert.equal(r.d.phase, 'question'); assert.equal(r.d.quiz.i, 1);
+  clearTimeout(r.timer);
+  r.d.phase = 'podium';
+  r.act(host, 'draw'); clearTimeout(r.timer); r.d.phase = 'drawn'; r.act(host, 'finale');
+  r.act(host, 'reveal', { from: 'paso0' }); r.act(host, 'reveal', { from: 'paso0' });
+  assert.equal(r.view(host).finale.step, 1);
+});

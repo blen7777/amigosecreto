@@ -131,8 +131,10 @@
           d.quiz = { rounds, i: -1, answers: {} };
           this.nextRound();
         },
-        next() {
+        /* from: pantalla que veía el anfitrión al pulsar. Si ya cambió (reloj vencido, doble clic), no se avanza otra vez. */
+        next(x) {
           const d = this.d;
+          if (x.from && d.quiz && x.from !== d.phase + (d.quiz.i + 1)) return;
           if (d.phase === 'question') this.closeQuestion();
           else if (d.phase === 'answer') this.nextRound();
           else return 'No hay ronda en curso.';
@@ -155,8 +157,9 @@
             for (let p = s; !d.order.includes(p.id); p = this.player(p.to)) d.order.push(p.id);
           d.phase = 'finale';
         },
-        reveal() {
+        reveal(x) {
           const d = this.d;
+          if (x.from && d.phase === 'finale' && x.from !== 'paso' + d.step) return;
           if (d.phase !== 'finale' || d.step >= d.order.length * 2) return 'Ya se revelaron todos.';
           d.step++; // impar: se muestra quién recibe; par: pasa a la siguiente persona
         },
@@ -228,7 +231,7 @@
       if (d.phase === 'answer' || d.phase === 'podium') v.top = ranked.slice(0, 5).map(p => ({ ...face(p.id), score: p.score }));
       if (d.phase === 'finale') {
         const shown = Math.ceil(d.step / 2);
-        v.finale = { total: d.order.length, pairs: d.order.slice(0, shown).map(id => [face(id), face(this.player(id).to)]) };
+        v.finale = { step: d.step, total: d.order.length, pairs: d.order.slice(0, shown).map(id => [face(id), face(this.player(id).to)]) };
         if (d.step % 2 === 0 && shown < d.order.length) v.finale.now = face(d.order[shown]);
       }
       if (host) {

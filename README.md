@@ -8,7 +8,7 @@ Requiere Node 18 o superior. No tiene dependencias.
 
 ```bash
 npm start      # http://localhost:3000
-npm test       # pruebas del motor
+npm test       # pruebas del motor y del servidor
 ```
 
 Abre `http://localhost:3000` en la computadora del proyector y crea una sala. El QR lleva la IP de tu red local, así que los celulares deben estar en el mismo wifi. Si no cargan, revisa que el firewall permita el puerto 3000.
@@ -33,17 +33,22 @@ Sirve cualquier hosting que ejecute Node o Docker, con **una sola instancia** (l
 | `PORT` | Puerto | `3000` |
 | `DATA_FILE` | Archivo donde se guardan las salas | `data/salas.json` |
 | `PUBLIC_URL` | Dirección del QR si el anfitrión entra por `localhost` | IP de la red local |
+| `TRUST_PROXY` | Ponla en `1` si hay un proxy delante (casi todos los hostings); sin ella, los límites cuentan a todos como una sola persona | desactivada |
 
 ```bash
 docker build -t amigo-secreto .
-docker run -p 3000:3000 -v amigo:/data amigo-secreto
+docker run -p 3000:3000 -v amigo:/data -e PUBLIC_URL=http://192.168.1.50:3000 amigo-secreto
 ```
+
+Cambia `192.168.1.50` por la IP de tu computadora, o por tu dominio. Sin `PUBLIC_URL`, el QR puede llevar la IP interna del contenedor y los celulares no cargarían.
+
+Cada dirección IP puede crear 10 salas por hora y equivocarse de PIN 30 veces cada 10 minutos. No actives `TRUST_PROXY` sin un proxy delante: permitiría saltarse esos límites.
 
 ## Privacidad
 
 - El servidor envía cada pareja solo a la persona que le toca, y solo después de abrir su regalo. La pantalla del anfitrión no la recibe.
 - `data/salas.json` guarda las parejas sin cifrar: quien administra el servidor podría leerlo.
-- Las salas se descartan al reiniciar el servidor si tienen más de 90 días.
+- Las salas se borran solas a los 90 días, o a los 3 días si nadie entró.
 
 ## Código
 
