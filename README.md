@@ -23,7 +23,7 @@ Abre `http://localhost:3000` en la computadora del proyector y crea una sala. El
 3. **Sorteo.** Cuenta regresiva en la pantalla y un regalo por abrir en cada celular, con los deseos de la persona que tocó.
 4. **Gran revelación.** El día de la entrega, el anfitrión vuelve a su sala y muestra las parejas una por una.
 
-Entre el sorteo y la entrega pueden pasar días. Cada persona vuelve desde el mismo navegador («Tus salas») o con su enlace personal.
+Entre el sorteo y la entrega pueden pasar días. Cada persona vuelve desde el mismo navegador («Tus salas») o con su enlace personal, que puede guardar en WhatsApp. Si cambió de celular y no lo tiene, entra con el PIN, escribe el mismo nombre y pulsa «Ya estaba en esta sala»; el anfitrión compara el código y aprueba.
 
 ## Publicarlo en internet
 
@@ -56,7 +56,8 @@ Cada dirección IP puede crear 10 salas por hora y equivocarse de PIN 30 veces c
 
 - El servidor envía cada pareja solo a la persona que le toca, y solo después de abrir su regalo. La pantalla del anfitrión no la recibe.
 - `data/salas.json` guarda las parejas sin cifrar: quien administra el servidor podría leerlo.
-- Las salas se borran solas a los 90 días, o a los 3 días si nadie entró.
+- Las salas se borran solas a los 90 días, o a los 3 días si no tienen jugadores. El anfitrión también puede borrarlas con «Borrar sala».
+- Al aprobar a alguien que cambió de celular, el anfitrión no recibe su enlace ni ve su pareja. Compara el código en persona: quien entre verá a quién le regala.
 
 ## Código
 

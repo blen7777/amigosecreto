@@ -74,3 +74,25 @@ test('un clic tardío o doble no se salta pantallas', () => {
   r.act(host, 'reveal', { from: 'paso0' }); r.act(host, 'reveal', { from: 'paso0' });
   assert.equal(r.view(host).finale.step, 1);
 });
+
+test('volver a entrar: el anfitrión aprueba sin ver la clave y el celular anterior queda fuera', () => {
+  const { r, host, t } = sala(4);
+  r.act(host, 'draw'); clearTimeout(r.timer); r.d.phase = 'drawn';
+  const p = r.byToken(t[0]), to = p.to;
+  assert(r.join({ name: 'p0' }).known); assert(r.recover({ name: 'Nadie' }).error);
+  const c = r.recover({ name: 'p0' }), v = r.view(host);
+  assert.equal(v.claims[0].code, c.code); assert(!JSON.stringify(v).includes(c.token));
+  assert.equal(r.claimState(c.token), 'wait'); assert.equal(r.view(c.token), null);
+  assert(r.act(t[1], 'grant', { id: v.claims[0].id }).error);
+  assert(r.act(host, 'grant', { id: v.claims[0].id }).ok);
+  assert.equal(r.claimState(c.token), 'ok'); assert.equal(r.view(t[0]), null);
+  assert.equal(r.byToken(c.token), p); assert.equal(p.to, to); assert.equal(r.view(host).claims.length, 0);
+});
+test('las solicitudes se rechazan, vencen y tienen límite', () => {
+  const { r, host } = sala(3), c = r.recover({ name: 'P0' });
+  r.act(host, 'deny', { id: r.view(host).claims[0].id }); assert.equal(r.claimState(c.token), 'no');
+  const old = r.recover({ name: 'P0' }), id = r.view(host).claims[0].id;
+  r.claims[0].at -= 31 * 60000; assert.equal(r.claimState(old.token), 'no'); assert(r.act(host, 'grant', { id }).error);
+  for (let i = 0; i < 3; i++) assert(r.recover({ name: 'P1' }).token);
+  assert(r.recover({ name: 'P1' }).error); assert(r.recover({ name: 'P2' }).token);
+});

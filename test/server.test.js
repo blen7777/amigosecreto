@@ -53,3 +53,10 @@ test('TRUST_PROXY acepta otra cabecera (x-real-ip en Railway)', async () => {
     assert.equal(await crear('9.0.0.2', '1.1.1.99'), 200);
   } finally { const end = new Promise(ok => p.once('exit', ok)); p.kill(); await end; }
 });
+test('solo el anfitrión borra la sala, y se borra también del disco', async () => {
+  const s = await post('create', {}, '9.0.0.8'), j = await post('join', { pin: s.pin, name: 'Eva' }, '9.0.0.8');
+  assert.equal((await post('act', { pin: s.pin, token: j.token, type: 'destroy' }, '9.0.0.8')).code, 400);
+  assert.equal((await post('act', { pin: s.pin, token: s.token, type: 'destroy' }, '9.0.0.8')).code, 200);
+  assert.equal((await post('join', { pin: s.pin, name: 'Leo' }, '9.0.0.8')).code, 404);
+  assert(!fs.readFileSync(DATA_FILE, 'utf8').includes(s.token));
+});

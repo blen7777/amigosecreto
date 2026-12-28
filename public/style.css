@@ -100,6 +100,12 @@ button.present,.t-night button.present{background:none;box-shadow:none;width:min
 .say{font-weight:700;min-height:1.5em}
 .keys{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;width:100%}.keys button{padding:0;min-height:42px;border-radius:10px;font-size:18px}.keys .hit:disabled{background:#fff;opacity:.9}.keys .miss:disabled{background:var(--ink);color:#fff;opacity:.45}
 
+/* WhatsApp y solicitudes para volver */
+.wa{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:10px 22px;border-radius:12px;background:#17703a;color:#fff;font:700 17px/1.2 Figtree,system-ui,sans-serif;text-decoration:none;box-shadow:0 4px 0 #0003}.invite .wa{margin-top:12px}
+.claims{display:grid}.claim{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding:10px max(16px,3cqi);background:var(--paper);color:var(--ink)}.claim>.gift{width:44px}.claim p{flex:1 1 260px}.code{font-size:22px}
+.claim button.ghost,.t-yellow .claim button.ghost{background:#fff;box-shadow:inset 0 0 0 2px #2a0a1255}
+.t-yellow .claim button:not(.ghost){background:var(--yellow);color:var(--ink)}.join button.text{justify-self:center}
+
 .offline{position:fixed;z-index:9;top:0;left:0;right:0;padding:8px 16px;text-align:center;font-weight:700;background:var(--ink);color:#fff}.offline:empty{display:none}
 
 /* inicio */

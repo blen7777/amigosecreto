@@ -1,6 +1,6 @@
 /* Motor del juego. No sabe nada de red ni de pantalla: lo usan el servidor (Node) y la demo (navegador). */
 (function (out) {
-  const QUESTION_MS = 20000, DRAW_MS = 6500, MAX_ROUNDS = 8, MAX_PLAYERS = 60, AVATARS = 12;
+  const QUESTION_MS = 20000, DRAW_MS = 6500, MAX_ROUNDS = 8, MAX_PLAYERS = 60, AVATARS = 12, CLAIM_MS = 30 * 60000;
   const clean = (v, max) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 
   function shuffle(list, rand) {
@@ -39,6 +39,7 @@
       this.h = hooks;
       this.d = data;
       this.online = new Set();
+      this.claims = []; // solicitudes para volver a entrar; solo en memoria
       // Tras reiniciar el servidor no quedan temporizadores: se cierra lo que estaba corriendo.
       if (data.phase === 'question') this.closeQuestion();
       if (data.phase === 'drawing') data.phase = 'drawn';
@@ -60,15 +61,34 @@
 
     join(o) {
       const d = this.d, name = clean(o.name, 18);
-      if (['drawing', 'drawn', 'finale'].includes(d.phase)) return { error: 'El sorteo ya se hizo. Pide al anfitrión que reabra la sala.' };
+      const known = !!this.named(name);
+      if (['drawing', 'drawn', 'finale'].includes(d.phase)) return { known, error: known ? 'Ese nombre ya está en la sala.' : 'El sorteo ya se hizo. Pide al anfitrión que reabra la sala.' };
       if (!name) return { error: 'Escribe tu nombre.' };
       if (d.players.length >= MAX_PLAYERS) return { error: `La sala está llena (${MAX_PLAYERS} personas).` };
-      if (d.players.some(p => p.name.toLowerCase() === name.toLowerCase())) return { error: 'Ese nombre ya está en la sala. Prueba con tu apellido.' };
+      if (known) return { known, error: 'Ese nombre ya está en la sala. Si no eres tú, agrega tu apellido.' };
       const p = { id: this.h.id().slice(0, 8), token: this.h.id(), name, avatar: Math.abs(o.avatar | 0) % AVATARS, fact: '', wishes: [], score: 0, opened: false, to: null };
       d.players.push(p);
       this.h.changed();
       return { token: p.token };
     }
+
+    named(name) { return this.d.players.find(p => p.name.toLowerCase() === name.toLowerCase()); }
+
+    /* Volver a entrar desde otro celular. La clave nueva solo la conoce quien la pide; el anfitrión aprueba sin verla.
+       El código corto se compara en persona para no aprobar a otro. */
+    recover(o) {
+      const p = this.named(clean(o.name, 18));
+      if (!p) return { error: 'No hay nadie con ese nombre en la sala. Escríbelo igual que la primera vez.' };
+      this.claims = this.liveClaims();
+      if (this.claims.length >= 10 || this.claims.filter(c => c.player === p.id).length >= 3) return { error: 'Ya hay solicitudes pendientes. Pide al anfitrión que las revise.' };
+      let code; do code = 10 + this.h.rand(90); while (this.claims.some(c => c.code === code));
+      const c = { id: this.h.id().slice(0, 8), token: this.h.id(), player: p.id, code, at: Date.now() };
+      this.claims.push(c);
+      this.h.changed();
+      return { token: c.token, code };
+    }
+    liveClaims() { return this.claims.filter(c => Date.now() - c.at < CLAIM_MS && this.player(c.player)); }
+    claimState(token) { return this.byToken(token) ? 'ok' : this.liveClaims().some(c => c.token === token) ? 'wait' : 'no'; }
 
     act(token, type, x = {}) {
       const isHost = token === this.d.hostToken, me = this.byToken(token);
@@ -131,6 +151,13 @@
           d.quiz = { rounds, i: -1, answers: {} };
           this.nextRound();
         },
+        grant(x) {
+          const c = this.liveClaims().find(o => o.id === x.id);
+          if (!c) return 'Esa solicitud ya venció. Que la pida de nuevo.';
+          this.player(c.player).token = c.token; // el celular anterior queda fuera
+          this.claims = this.claims.filter(o => o.player !== c.player);
+        },
+        deny(x) { this.claims = this.claims.filter(o => o.id !== x.id); },
         /* from: pantalla que veía el anfitrión al pulsar. Si ya cambió (reloj vencido, doble clic), no se avanza otra vez. */
         next(x) {
           const d = this.d;
@@ -236,6 +263,7 @@
       }
       if (host) {
         v.players = d.players.map(p => ({ ...face(p.id), ready: !!p.fact, opened: p.opened, online: this.online.has(p.id) }));
+        v.claims = this.liveClaims().map(c => ({ ...face(c.player), id: c.id, code: c.code }));
         v.excl = d.excl.map(e => e.map(face));
         if (d.phase === 'lobby') v.possible = d.players.length < 3 || !!pair(d.players.map(p => p.id), d.excl, this.h.rand);
       } else {

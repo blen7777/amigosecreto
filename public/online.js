@@ -21,6 +21,7 @@
     write(sessionStorage, 'as_actual', ses);
     history.replaceState(null, '', '/'); // la clave no debe quedar a la vista en el proyector
     if (unmount) unmount();
+    let deleting = false;
     unmount = A.mountGame(root, {
       joinUrl: `${base}/?pin=${ses.pin}`,
       link: () => `${base}/#${ses.pin}.${ses.token}`,
@@ -29,7 +30,7 @@
         write(sessionStorage, 'as_actual', null);
         home('Saliste de la sala. Puedes volver desde «Tus salas».');
       },
-      send: (type, data) => post('act', { pin: ses.pin, token: ses.token, type, data }),
+      send: (type, data) => { if (type === 'destroy') deleting = true; return post('act', { pin: ses.pin, token: ses.token, type, data }); },
       listen(cb) {
         let es, retry, wait = 1000;
         const open = () => {
@@ -43,7 +44,7 @@
           es.addEventListener('gone', gone);
         };
         const stop = () => { clearTimeout(retry); es.close(); online(true); };
-        const gone = () => { stop(); forget(ses.token); home('Esa sala ya no existe o el anfitrión te quitó de ella.'); };
+        const gone = () => { stop(); forget(ses.token); home(deleting ? 'Sala borrada.' : 'Esa sala ya no existe, el anfitrión te quitó o entraste desde otro celular.'); };
         open();
         return stop;
       },
@@ -69,7 +70,22 @@
     root.querySelectorAll('[data-i]').forEach(b => { b.onclick = () => enter(mine[b.dataset.i]); });
   }
   function join(pin) {
-    A.joinForm(root, { pin, onJoin: async d => { const r = await post('join', d); if (!r.error) enter({ pin: d.pin, token: r.token, name: d.name }); return r; } });
+    A.joinForm(root, { pin, onJoin: async d => { const r = await post('join', d); if (!r.error) enter({ pin: d.pin, token: r.token, name: d.name }); return r; },
+      onRecover: async d => { const r = await post('recover', d); if (!r.error) waiting(d, r); return r; } });
+  }
+  /* Espera a que el anfitrión apruebe. La clave ya está en este celular; al aprobar, empieza a servir. */
+  function waiting(d, { token, code }) {
+    root.innerHTML = `<div class="screen t-night phone"><main><div class="solo"><h2>Pídele al anfitrión que te apruebe</h2><p>Tiene que abrir la sala y ver este código:</p><strong class="pts">${code}</strong><p>Deja esta página abierta. Al aprobarte, tu celular anterior quedará fuera.</p><button type="button" class="ghost">Cancelar</button></div></main></div>`;
+    let timer;
+    const ask = async () => {
+      const r = await post('claim', { pin: d.pin, token });
+      if (timer === null) return;
+      if (r.state === 'ok') return enter({ pin: d.pin, token, name: d.name });
+      if (r.state === 'no') return home('El anfitrión no aprobó la solicitud, o ya venció.');
+      timer = setTimeout(ask, 2000);
+    };
+    timer = setTimeout(ask, 2000);
+    root.querySelector('button').onclick = () => { clearTimeout(timer); timer = null; home(); };
   }
 
   (async () => {

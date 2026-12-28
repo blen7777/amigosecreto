@@ -20,7 +20,7 @@ function add(pin, make) {
   entry.room = make({
     rand: n => crypto.randomInt(n),
     id: () => crypto.randomBytes(16).toString('hex'),
-    changed: () => { if (rooms.has(pin)) { push(entry); save(); } },
+    changed: () => { if (rooms.get(pin) === entry) { push(entry); save(); } },
   });
   rooms.set(pin, entry);
   return entry;
@@ -31,6 +31,12 @@ function push(entry) {
     if (v) c.res.write(`data: ${JSON.stringify(v)}\n\n`);
     else { c.res.write('event: gone\ndata: {}\n\n'); entry.clients.delete(c); c.res.end(); }
   }
+}
+function drop(pin) {
+  const e = rooms.get(pin);
+  rooms.delete(pin);
+  clearTimeout(e.room.timer);
+  for (const c of e.clients) c.res.end('event: gone\ndata: {}\n\n');
 }
 let saving;
 function save(now) {
@@ -64,9 +70,7 @@ function sweep() {
   for (const [pin, e] of rooms) {
     const days = (now - e.room.d.createdAt) / 864e5;
     if (days < KEEP_DAYS && (days < EMPTY_DAYS || e.room.d.players.length || e.clients.size)) continue;
-    rooms.delete(pin); removed = true;
-    clearTimeout(e.room.timer);
-    for (const c of e.clients) c.res.end('event: gone\ndata: {}\n\n');
+    drop(pin); removed = true;
   }
   if (removed) save();
 }
@@ -96,7 +100,7 @@ const server = http.createServer(async (req, res) => {
       res.on('close', () => {
         clearInterval(beat);
         entry.clients.delete(c);
-        if (p && ![...entry.clients].some(o => o.token === token)) entry.room.setOnline(p.id, false);
+        if (p && ![...entry.clients].some(o => entry.room.byToken(o.token) === p)) entry.room.setOnline(p.id, false);
       });
       if (p) entry.room.setOnline(p.id, true); else res.write(`data: ${JSON.stringify(entry.room.view(token))}\n\n`);
       return;
@@ -114,13 +118,16 @@ const server = http.createServer(async (req, res) => {
         save();
         return json(res, 200, { pin, token: e.room.d.hostToken });
       }
-      if (url.pathname === '/api/join') {
+      if (url.pathname === '/api/claim') return json(res, 200, { state: entry ? entry.room.claimState(String(b.token)) : 'no' });
+      if (url.pathname === '/api/join' || url.pathname === '/api/recover') {
         const h = hit('pin ' + ipOf(req), 600000);
         if (h.n >= MAX_BAD_PINS) return json(res, 429, { error: 'Demasiados intentos. Espera unos minutos.' });
         if (!entry) { h.n++; return json(res, 404, { error: 'No existe una sala con ese PIN.' }); }
-        const r = entry.room.join(b);
+        const r = url.pathname === '/api/join' ? entry.room.join(b) : entry.room.recover(b);
+        if (r.error && url.pathname === '/api/recover') h.n++;
         return json(res, r.error ? 400 : 200, r);
       }
+      if (url.pathname === '/api/act' && b.type === 'destroy' && entry && b.token === entry.room.d.hostToken) { drop(entry.room.d.pin); save(true); return json(res, 200, { ok: true }); }
       // Misma respuesta si falla el PIN o la clave: así no sirve para averiguar qué PIN existen.
       if (url.pathname === '/api/act') { const r = entry ? entry.room.act(String(b.token), String(b.type), b.data || {}) : { error: 'Acción no permitida.' }; return json(res, r.error ? 400 : 200, r); }
     }

@@ -47,6 +47,8 @@
   /* ---------- piezas ---------- */
   const person = (p, extra = '', cls = '') => `<li class="person ${cls}">${gift(p.avatar)}<b>${esc(p.name)}</b>${extra}</li>`;
   const btn = (act, label, cls = '', attrs = '') => `<button type="button" data-do="${act}" class="${cls}" ${attrs}>${label}</button>`;
+  const wa = (text, label) => `<a class="wa" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(text)}">${label}</a>`;
+  const keep = (s, u) => u.self ? wa(`Mi enlace personal para volver a «${s.name}». No lo compartas: ${u.self}`, 'Guardar mi enlace en WhatsApp') + btn('link', 'Copiar mi enlace para volver', 'text') : '';
   const rules = s => [s.budget && `Presupuesto: ${esc(s.budget)}`, s.date && `Entrega: ${esc(day(s.date))}`].filter(Boolean).join(' · ');
   function day(iso) {
     const [y, m, d] = iso.split('-').map(Number);
@@ -74,7 +76,7 @@
       const url = conn.joinUrl || '', pick = `<option value="">Persona…</option>` + s.players.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');
       const facts = s.players.filter(p => p.ready).length;
       const why = s.count < 3 ? 'Faltan personas: se necesitan al menos 3.' : !s.possible ? 'Con esas restricciones no hay sorteo posible. Quita alguna.' : `${plural(facts, 'persona ya escribió', 'personas ya escribieron')} su dato curioso.`;
-      return ['', 'red', `<section class="invite"><div><p>Entra en <b>${esc(url.replace(/^https?:\/\//, '').replace(/\/\?.*$/, '') || 'la dirección del juego')}</b> con este PIN</p><strong class="pin">${s.pin.slice(0, 3)} ${s.pin.slice(3)}</strong><p>${rules(s)}</p></div><div class="qr">${qr(url)}</div></section>
+      return ['', 'red', `<section class="invite"><div><p>Entra en <b>${esc(url.replace(/^https?:\/\//, '').replace(/\/\?.*$/, '') || 'la dirección del juego')}</b> con este PIN</p><strong class="pin">${s.pin.slice(0, 3)} ${s.pin.slice(3)}</strong><p>${rules(s)}</p>${url ? wa(`Te invito a «${s.name}» 🎁\nEntra aquí: ${url}\nPIN: ${s.pin}`, 'Invitar por WhatsApp') : ''}</div><div class="qr">${qr(url)}</div></section>
         <section class="floor"><ul class="crowd" data-p="crowd"></ul></section>
         <footer class="bar-end"><p data-p="why" role="status"></p><div class="acts" data-p="acts"></div>
         <details class="excl"><summary data-p="exn"></summary><p>Dos personas de esta lista nunca se tocarán entre sí: parejas, hermanos, jefe y asistente.</p><form data-form="exclude"><label>Primera<select name="a" data-p="pa"></select></label><label>Segunda<select name="b" data-p="pb"></select></label><button>Agregar</button></form><ul class="chips" data-p="chips"></ul></details></footer>`,
@@ -111,7 +113,7 @@
   /* ---------- pantallas del celular ---------- */
   const wait = (s, title, text, tone = 'red') => ['', tone, `<div class="solo">${gift(s.me.avatar)}<h2>${title}</h2><p>${text}</p></div>`, {}];
   const PLAY = {
-    lobby: (s, u) => u.game ? balloons(s, u.game) : profile(s, 'Ya estás dentro. Prepárate mientras llegan los demás.'),
+    lobby: (s, u) => u.game ? balloons(s, u.game) : profile(s, 'Ya estás dentro. Prepárate mientras llegan los demás.', u),
     question(s) {
       const q = s.quiz;
       if (q.mine) return [q.n, 'yellow', `<div class="solo">${gift(s.me.avatar)}<h2>¡Este dato es tuyo!</h2><p>Disimula: ganas 150 puntos por cada persona que falle.</p></div>`, {}];
@@ -129,7 +131,7 @@
       if (!s.me.opened || !s.friend) return ['shut', 'night', `<div class="solo"><h2>¿A quién le regalas?</h2>${btn('tap', gift(1), 'present', 'aria-label="Abrir el regalo"')}<p data-tap>Que nadie más vea tu pantalla. Tócalo 3 veces.</p></div>`, {}];
       if (u.covered) return ['cover', 'night', `<div class="solo">${gift(1)}<h2>Tu amigo secreto está guardado</h2>${btn('peek', 'Ver quién es')}</div>`, {}];
       const f = s.friend;
-      return ['open' + u.party, 'red', `${u.party ? confetti() : ''}<div class="solo friend"><p>Le regalas a</p>${gift(f.avatar)}<h2>${esc(f.name)}</h2><div class="wishes" data-p="w"></div><p>${rules(s)}</p><div class="acts">${btn('hide', 'Ocultar', 'ghost')}${btn('edit', 'Editar mis deseos', 'ghost')}</div>${btn('link', 'Copiar mi enlace para volver', 'text')}</div>`,
+      return ['open' + u.party, 'red', `${u.party ? confetti() : ''}<div class="solo friend"><p>Le regalas a</p>${gift(f.avatar)}<h2>${esc(f.name)}</h2><div class="wishes" data-p="w"></div><p>${rules(s)}</p><div class="acts">${btn('hide', 'Ocultar', 'ghost')}${btn('edit', 'Editar mis deseos', 'ghost')}</div>${keep(s, u)}</div>`,
         { w: f.wishes.length ? `<b>Le gustaría</b><ul>${f.wishes.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : '<p>Todavía no ha escrito deseos. Si los agrega, aparecerán aquí.</p>' }];
     },
     finale(s) {
@@ -145,17 +147,17 @@
     { sky: `<div class="globes" role="img" aria-label="Quedan ${plural(g.left, 'globo', 'globos')}">${Array.from({ length: out.LIVES }, (_, i) => `<i class="${i < g.left ? '' : i === g.left ? 'bang' : 'gone'}" style="--c:${SKIN[i][0]}"></i>`).join('')}</div>${gift(s.me.avatar)}`,
       word: g.letters().map(c => c === ' ' ? '<span class="gap"></span>' : `<span>${c || '&nbsp;'}</span>`).join(''), say: esc(g.msg) }];
   }
-  function profile(s, intro) {
+  function profile(s, intro, u) {
     const locked = s.phase !== 'lobby';
     return ['form', 'red', `<div class="me">${gift(s.me.avatar)}<div><h2>${esc(s.me.name)}</h2><p>${intro}</p></div></div>
       <form data-form="profile" class="card"><label ${locked ? 'hidden' : ''}>Un dato curioso sobre ti<textarea name="fact" rows="2" maxlength="120" placeholder="Una vez gané un concurso de comer pupusas">${esc(s.me.fact)}</textarea><small>Saldrá en la pantalla sin tu nombre, para que adivinen.</small></label>
       <fieldset><legend>Qué te gustaría recibir</legend>${[0, 1, 2].map(i => `<input name="wish" maxlength="60" aria-label="Deseo ${i + 1}" placeholder="${['Café de especialidad', 'Una novela de misterio', 'Calcetines divertidos'][i]}" value="${esc(s.me.wishes[i])}">`).join('')}<small>Solo lo verá quien te saque en el sorteo.</small></fieldset>
-      <button>Guardar</button><p role="status" class="msg" data-saved></p></form>${locked ? '' : btn('play', 'Jugar mientras espero')}${btn('link', 'Copiar mi enlace para volver', 'text')}`, {}];
+      <button>Guardar</button><p role="status" class="msg" data-saved></p></form>${locked ? '' : btn('play', 'Jugar mientras espero')}${keep(s, u)}`, {}];
   }
 
   /* ---------- montaje ---------- */
   function mountGame(root, conn) {
-    const u = { seen: new Set(), covered: true, party: '', editing: false, taps: 0 };
+    const u = { seen: new Set(), covered: true, party: '', editing: false, taps: 0, self: conn.link ? conn.link() : '' };
     let key, last = {}, s, endAt = 0, drawAt = 0, phase, sound = false, dirty = false, shownAt = 0;
     root.classList.add('app');
     root.innerHTML = '<div class="screen t-red"><p class="mid">Conectando…</p></div>';
@@ -188,15 +190,16 @@
         phase = s.phase;
       }
       const [k, tone, shell, parts] = host ? HOST[s.phase](s, u, conn)
-        : u.editing ? profile(s, 'Quien te regala verá los cambios.') : PLAY[s.phase](s, u);
+        : u.editing ? profile(s, 'Quien te regala verá los cambios.', u) : PLAY[s.phase](s, u);
       const exit = conn.exit ? btn('exit', 'Salir', 'text') : '';
       const full = s.phase + '|' + k + (u.editing ? '|edit' : '');
       if (full !== key) {
         rescue();
         shownAt = performance.now();
-        root.innerHTML = `<div class="screen t-${tone} ${host ? 'host' : 'phone'}"><header><b>${esc(s.name)}</b>${host ? `<span>PIN ${s.pin}</span>${btn('sound', sound ? 'Sonido: sí' : 'Sonido: no', 'text')}${conn.demo ? '' : btn('full', 'Pantalla completa', 'text') + btn('link', 'Mi enlace', 'text')}${exit}` : u.editing ? btn('back', 'Volver', 'text') : `<span>${esc(s.me.name)}</span>${exit}`}</header><main>${shell}</main><div class="toast" role="status" hidden></div></div>`;
+        root.innerHTML = `<div class="screen t-${tone} ${host ? 'host' : 'phone'}"><header><b>${esc(s.name)}</b>${host ? `<span>PIN ${s.pin}</span>${btn('sound', sound ? 'Sonido: sí' : 'Sonido: no', 'text')}${conn.demo ? '' : btn('full', 'Pantalla completa', 'text') + btn('link', 'Mi enlace', 'text') + btn('destroy', 'Borrar sala', 'text', 'data-sure="¿Borrar todo para siempre?"')}${exit}` : u.editing ? btn('back', 'Volver', 'text') : `<span>${esc(s.me.name)}</span>${exit}`}</header>${host ? '<div class="claims" role="status" data-p="claims"></div>' : ''}<main>${shell}</main><div class="toast" role="status" hidden></div></div>`;
         key = full; last = {};
       }
+      if (host) parts.claims = s.claims.map(c => `<div class="claim">${gift(c.avatar)}<p><b>${esc(c.name)}</b> pide volver a entrar desde otro celular. Aprueba solo si en su pantalla dice <b class="code">${c.code}</b></p><div class="acts">${btn('deny', 'Rechazar', 'ghost', `data-id="${esc(c.id)}"`)}${btn('grant', 'Aprobar', '', `data-id="${esc(c.id)}" data-sure="¿Viste el ${c.code} en su celular?"`)}</div></div>`).join('');
       for (const [n, html] of Object.entries(parts)) if (last[n] !== html) {
         const el = root.querySelector(`[data-p="${n}"]`), v = el.value;
         el.innerHTML = html; last[n] = html;
@@ -250,10 +253,11 @@
       // El segundo toque de un doble clic no debe caer en el botón de la pantalla que acaba de aparecer.
       if (s.role === 'host' && !LOCAL[act] && performance.now() - shownAt < 700) return;
       if (b.dataset.sure && !b.dataset.armed) { // confirmar con un segundo toque
-        const was = b.textContent; b.dataset.armed = 1; b.textContent = b.dataset.sure;
+        const was = b.textContent; b.dataset.armed = performance.now(); b.textContent = b.dataset.sure;
         setTimeout(() => { if (b.isConnected) { delete b.dataset.armed; b.textContent = was; } }, 4000);
         return;
       }
+      if (b.dataset.armed && performance.now() - b.dataset.armed < 600) return; // un doble clic no confirma
       if (LOCAL[act]) LOCAL[act](b); else send(act, { id: b.dataset.id, a: b.dataset.a, b: b.dataset.b, from: b.dataset.from });
     };
     const onSubmit = async e => {
@@ -274,19 +278,25 @@
   }
 
   /* Formulario de entrada. onJoin({pin,name,avatar}) devuelve {error} si algo falla. */
-  function joinForm(root, { pin = '', askPin = true, onJoin, note = '' }) {
+  function joinForm(root, { pin = '', askPin = true, onJoin, onRecover, note = '' }) {
     const pick = Math.floor(Math.random() * SKIN.length);
     root.classList.add('app');
     root.innerHTML = `<div class="screen t-red phone"><main><form class="card join"><h2>Entrar a la sala</h2>${note}
       <label ${askPin ? '' : 'hidden'}>PIN de la sala<input name="pin" inputmode="numeric" autocomplete="off" maxlength="7" value="${esc(pin)}" class="pinbox"></label>
       <label>Tu nombre<input name="name" maxlength="18" autocomplete="given-name"></label>
       <fieldset class="faces"><legend>Tu personaje</legend>${SKIN.map((_, i) => `<label><input type="radio" name="avatar" value="${i}" ${i === pick ? 'checked' : ''} aria-label="Personaje ${i + 1}">${gift(i)}</label>`).join('')}</fieldset>
-      <button>Entrar</button><p class="msg" role="alert"></p></form></main></div>`;
+      <button>Entrar</button><p class="msg" role="alert"></p>${onRecover ? '<button type="button" class="text" data-recover>Ya estaba en esta sala</button><small>Si cambiaste de celular, escribe el mismo nombre de antes y pulsa aquí arriba.</small>' : ''}</form></main></div>`;
+    const back = root.querySelector('[data-recover]');
+    if (back) back.onclick = async () => {
+      const f = back.form; back.disabled = true;
+      const r = await onRecover({ pin: f.pin.value.replace(/\D/g, ''), name: f.elements.name.value });
+      if (r && r.error) { back.disabled = false; f.querySelector('.msg').textContent = r.error; }
+    };
     root.querySelector('form').addEventListener('submit', async e => {
       e.preventDefault();
       const f = e.target, b = f.querySelector('button'); b.disabled = true;
       const r = await onJoin({ pin: f.pin.value.replace(/\D/g, ''), name: f.elements.name.value, avatar: +f.avatar.value });
-      if (r && r.error) { b.disabled = false; f.querySelector('.msg').textContent = r.error; }
+      if (r && r.error) { b.disabled = false; f.querySelector('.msg').textContent = r.error + (r.known && back ? ' Si eres tú, pulsa «Ya estaba en esta sala».' : ''); }
     });
   }
 
