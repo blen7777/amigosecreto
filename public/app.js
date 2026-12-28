@@ -111,7 +111,7 @@
   /* ---------- pantallas del celular ---------- */
   const wait = (s, title, text, tone = 'red') => ['', tone, `<div class="solo">${gift(s.me.avatar)}<h2>${title}</h2><p>${text}</p></div>`, {}];
   const PLAY = {
-    lobby: s => profile(s, 'Ya estás dentro. Prepárate mientras llegan los demás.'),
+    lobby: (s, u) => u.game ? balloons(s, u.game) : profile(s, 'Ya estás dentro. Prepárate mientras llegan los demás.'),
     question(s) {
       const q = s.quiz;
       if (q.mine) return [q.n, 'yellow', `<div class="solo">${gift(s.me.avatar)}<h2>¡Este dato es tuyo!</h2><p>Disimula: ganas 150 puntos por cada persona que falle.</p></div>`, {}];
@@ -137,12 +137,20 @@
       return [mine ? 'yes' : 'no', mine ? 'red' : 'night', mine ? `${confetti()}<div class="solo"><p>Tu amigo secreto era</p>${gift(mine[0].avatar)}<h2>${esc(mine[0].name)}</h2></div>` : `<div class="solo">${gift(s.me.avatar)}<h2>Mira la pantalla</h2><p>Están por revelar quién te regala.</p></div>`, {}];
     },
   };
+  function balloons(s, g) {
+    const end = g.over, fell = end && !g.won;
+    return ['globos' + g.round + (end ? 'fin' : ''), fell ? 'night' : 'teal', `${g.won ? confetti() : ''}<div class="wait"><p class="hint">Pista: <b>${esc(g.hint)}</b></p><div class="sky ${fell ? 'fell' : ''}" data-p="sky"></div><p class="word" data-p="word"></p><p class="say" role="status" data-p="say"></p>
+      ${end ? btn('again', 'Otra palabra') : `<div class="keys">${out.KEYS.map(l => btn('letter', l, g.used.includes(l) ? (g.has(l) ? 'hit' : 'miss') : '', `data-l="${l}" ${g.used.includes(l) ? 'disabled' : ''}`)).join('')}</div>`}
+      ${btn('quit', 'Volver a mis datos', 'text')}<small>Se cierra solo cuando el anfitrión empiece.</small></div>`,
+    { sky: `<div class="globes" role="img" aria-label="Quedan ${plural(g.left, 'globo', 'globos')}">${Array.from({ length: out.LIVES }, (_, i) => `<i class="${i < g.left ? '' : i === g.left ? 'bang' : 'gone'}" style="--c:${SKIN[i][0]}"></i>`).join('')}</div>${gift(s.me.avatar)}`,
+      word: g.letters().map(c => c === ' ' ? '<span class="gap"></span>' : `<span>${c || '&nbsp;'}</span>`).join(''), say: esc(g.msg) }];
+  }
   function profile(s, intro) {
     const locked = s.phase !== 'lobby';
     return ['form', 'red', `<div class="me">${gift(s.me.avatar)}<div><h2>${esc(s.me.name)}</h2><p>${intro}</p></div></div>
       <form data-form="profile" class="card"><label ${locked ? 'hidden' : ''}>Un dato curioso sobre ti<textarea name="fact" rows="2" maxlength="120" placeholder="Una vez gané un concurso de comer pupusas">${esc(s.me.fact)}</textarea><small>Saldrá en la pantalla sin tu nombre, para que adivinen.</small></label>
       <fieldset><legend>Qué te gustaría recibir</legend>${[0, 1, 2].map(i => `<input name="wish" maxlength="60" aria-label="Deseo ${i + 1}" placeholder="${['Café de especialidad', 'Una novela de misterio', 'Calcetines divertidos'][i]}" value="${esc(s.me.wishes[i])}">`).join('')}<small>Solo lo verá quien te saque en el sorteo.</small></fieldset>
-      <button>Guardar</button><p role="status" class="msg" data-saved></p></form>${btn('link', 'Copiar mi enlace para volver', 'text')}`, {}];
+      <button>Guardar</button><p role="status" class="msg" data-saved></p></form>${locked ? '' : btn('play', 'Jugar mientras espero')}${btn('link', 'Copiar mi enlace para volver', 'text')}`, {}];
   }
 
   /* ---------- montaje ---------- */
@@ -175,6 +183,7 @@
       if (s.phase !== phase) {
         if (s.phase === 'drawing') { drawAt = performance.now() + 5500; u.taps = 0; u.covered = true; u.party = ''; }
         if (s.phase !== 'drawn') u.editing = false;
+        if (s.phase !== 'lobby') u.game = null;
         if (host && sound && phase) (SOUND[s.phase] || (['podium', 'drawn'].includes(s.phase) ? SOUND.fanfare : () => {}))();
         phase = s.phase;
       }
@@ -223,6 +232,16 @@
       hide() { u.covered = true; paint(s); },
       edit() { u.editing = true; paint(s); },
       exit() { const why = conn.exit(); if (why) say(why); },
+      play() { u.game = u.balloons = u.balloons || new out.Balloons(); paint(s); },
+      quit() { u.game = null; paint(s); },
+      again() { u.game.next(); paint(s); },
+      letter(b) {
+        const g = u.game; if (!g.guess(b.dataset.l)) return;
+        const hit = g.has(b.dataset.l);
+        b.disabled = true; b.classList.add(hit ? 'hit' : 'miss');
+        if (!hit && navigator.vibrate) navigator.vibrate(60);
+        paint(s);
+      },
       back() { u.editing = false; paint(s); },
     };
     const onClick = e => {

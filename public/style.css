@@ -89,6 +89,17 @@ button.present,.t-night button.present{background:none;box-shadow:none;width:min
 .pinbox{font-size:28px;font-weight:800;text-align:center}
 .faces{grid-template-columns:repeat(6,minmax(0,1fr))}.faces legend{grid-column:1/-1}.faces label{border-radius:12px;padding:5px;border:3px solid transparent;cursor:pointer;position:relative}.faces input{position:absolute;opacity:0;inset:0;min-height:0;height:100%}.faces label:has(:checked){border-color:var(--red);background:#fff}.faces label:has(:focus-visible){outline:3px solid var(--ink)}
 
+/* sala de espera: ahorcado con globos */
+.wait{flex:1;display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center}.hint{font-size:18px}
+.sky{width:96px;padding-top:58px;position:relative;animation:bob 2.6s ease-in-out infinite alternate}@keyframes bob{to{transform:translateY(-10px)}}
+.globes{position:absolute;top:0;left:-42px;width:180px;display:flex;justify-content:center;gap:4px}.globes i{width:26px;height:33px;border-radius:50% 50% 48% 48%;background:var(--c);position:relative;box-shadow:inset -4px -4px 0 #0002}
+.globes i::after{content:"";position:absolute;top:100%;left:50%;width:2px;height:34px;background:#fff8}
+.globes .gone,.globes .bang{visibility:hidden}.globes .bang{animation:bang .35s}@keyframes bang{0%{visibility:visible}60%{visibility:visible;transform:scale(1.7);opacity:.7}to{visibility:visible;transform:scale(2);opacity:0}}
+.sky.fell{animation:drop .9s cubic-bezier(.5,0,.8,.6)}.sky.fell .gift{transform:rotate(14deg)}@keyframes drop{from{transform:translateY(-120px)}60%{transform:none}78%{transform:translateY(-22px)}}
+.word{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;font:400 30px/1.2 "Lilita One",Figtree,sans-serif}.word span{min-width:24px;border-bottom:4px solid currentColor}.word .gap{border:0;min-width:12px}
+.say{font-weight:700;min-height:1.5em}
+.keys{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;width:100%}.keys button{padding:0;min-height:42px;border-radius:10px;font-size:18px}.keys .hit:disabled{background:#fff;opacity:.9}.keys .miss:disabled{background:var(--ink);color:#fff;opacity:.45}
+
 .offline{position:fixed;z-index:9;top:0;left:0;right:0;padding:8px 16px;text-align:center;font-weight:700;background:var(--ink);color:#fff}.offline:empty{display:none}
 
 /* inicio */

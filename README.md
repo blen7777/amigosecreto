@@ -18,6 +18,7 @@ Abre `http://localhost:3000` en la computadora del proyector y crea una sala. El
 ## Cómo se juega
 
 1. **Sala.** Cada quien elige personaje y escribe un dato curioso y hasta tres deseos. El anfitrión puede indicar quién no puede tocarle a quién.
+   Mientras espera, cada persona puede jugar en su celular un ahorcado con globos.
 2. **¿Quién lo escribió?** (opcional). Hasta 8 rondas de 20 segundos. Acertar rápido da hasta 1000 puntos; quien escribió el dato gana 150 por cada persona que falle.
 3. **Sorteo.** Cuenta regresiva en la pantalla y un regalo por abrir en cada celular, con los deseos de la persona que tocó.
 4. **Gran revelación.** El día de la entrega, el anfitrión vuelve a su sala y muestra las parejas una por una.
@@ -62,6 +63,7 @@ Cada dirección IP puede crear 10 salas por hora y equivocarse de PIN 30 veces c
 - `public/engine.js`: reglas, puntos y sorteo. No depende de la red ni de la pantalla.
 - `server.js`: HTTP, estado en vivo (SSE) y guardado.
 - `public/app.js`: pantallas del anfitrión y del celular.
+- `public/espera.js`: juego de la sala de espera.
 - `public/online.js`: inicio, sesiones y conexión con el servidor.
 - `public/demo.js`: demo con jugadores de ejemplo.
 
