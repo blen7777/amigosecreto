@@ -1,0 +1,66 @@
+/* Conexión con el servidor, página de inicio y sesiones guardadas en este navegador. */
+{
+  const A = window.AmigoSecreto, root = document.getElementById('root');
+  const post = async (path, body) => {
+    try { const r = await fetch('/api/' + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); return await r.json(); }
+    catch { return { error: 'No hay conexión con el servidor. Intenta de nuevo.' }; }
+  };
+  const read = (st, k, d) => { try { return JSON.parse(st.getItem(k)) ?? d; } catch { return d; } };
+  const write = (st, k, v) => { try { st.setItem(k, JSON.stringify(v)); } catch { /* sin almacenamiento: queda el enlace personal */ } };
+  const saved = () => read(localStorage, 'as_salas', []);
+  const forget = t => { write(localStorage, 'as_salas', saved().filter(x => x.token !== t)); write(sessionStorage, 'as_actual', null); };
+  let base = location.origin, unmount;
+
+  function enter(ses) {
+    write(localStorage, 'as_salas', [ses, ...saved().filter(x => x.token !== ses.token)].slice(0, 8));
+    write(sessionStorage, 'as_actual', ses);
+    history.replaceState(null, '', '/'); // la clave no debe quedar a la vista en el proyector
+    if (unmount) unmount();
+    unmount = A.mountGame(root, {
+      joinUrl: `${base}/?pin=${ses.pin}`,
+      link: () => `${base}/#${ses.pin}.${ses.token}`,
+      send: (type, data) => post('act', { pin: ses.pin, token: ses.token, type, data }),
+      listen(cb) {
+        const es = new EventSource(`/api/live?pin=${ses.pin}&token=${ses.token}`); // reconecta solo
+        es.onmessage = e => cb(JSON.parse(e.data));
+        es.addEventListener('gone', () => { es.close(); forget(ses.token); home('Esa sala ya no existe o el anfitrión te quitó de ella.'); });
+        return () => es.close();
+      },
+    });
+  }
+
+  function home(msg = '', pin = '') {
+    if (unmount) { unmount(); unmount = null; }
+    const mine = saved();
+    root.className = 'app';
+    root.innerHTML = `<div class="screen t-red home"><main><section class="hero"><h1>Amigo secreto</h1><p>Un sorteo en vivo: tú proyectas la sala, cada quien juega desde su celular.</p><div class="shelf">${[0, 3, 1, 2, 6].map(i => A.gift(i)).join('')}</div></section>
+      <section class="doors"><p class="msg" role="status"></p><form class="card" id="go"><label>PIN de la sala<input id="pin" name="pin" inputmode="numeric" autocomplete="off" maxlength="7" class="pinbox"></label><button>Entrar</button></form>
+      <form class="card" id="new"><h2>Crear una sala</h2><label>Nombre del evento<input id="ev" name="name" maxlength="40" placeholder="Intercambio de la oficina"></label><div class="two"><label>Presupuesto<input id="bu" name="budget" maxlength="30" placeholder="Hasta $15"></label><label>Día de entrega<input id="da" name="date" type="date"></label></div><button>Crear sala</button></form>
+      ${mine.length ? `<div class="card"><h2>Tus salas</h2>${mine.map((m, i) => `<button type="button" class="ghost" data-i="${i}">${m.host ? 'Anfitrión' : A.esc(m.name || 'Jugador')} · PIN ${A.esc(m.pin)}</button>`).join('')}</div>` : ''}</section></main></div>`;
+    const say = t => { root.querySelector('.msg').textContent = t; };
+    say(msg);
+    root.querySelector('#go').onsubmit = e => { e.preventDefault(); join(e.target.pin.value); };
+    root.querySelector('#new').onsubmit = async e => {
+      e.preventDefault();
+      const f = e.target.elements, r = await post('create', { name: f.name.value, budget: f.budget.value, date: f.date.value });
+      r.error ? say(r.error) : enter({ ...r, host: true });
+    };
+    root.querySelectorAll('[data-i]').forEach(b => { b.onclick = () => enter(mine[b.dataset.i]); });
+  }
+  function join(pin) {
+    A.joinForm(root, { pin, onJoin: async d => { const r = await post('join', d); if (!r.error) enter({ pin: d.pin, token: r.token, name: d.name }); return r; } });
+  }
+
+  (async () => {
+    if (['localhost', '127.0.0.1'].includes(location.hostname)) { // el QR debe llevar la IP que ven los celulares
+      try { base = (await (await fetch('/api/info')).json()).url; } catch { /* se queda la dirección actual */ }
+    }
+    const link = location.hash.match(/^#(\d{6})\.([0-9a-f]{32})$/), pin = new URLSearchParams(location.search).get('pin');
+    const now = read(sessionStorage, 'as_actual', null), known = pin && saved().find(x => x.pin === pin && !x.host);
+    if (link) { const old = saved().find(x => x.token === link[2]); enter(old || { pin: link[1], token: link[2] }); }
+    else if (known) enter(known);
+    else if (pin) join(pin);
+    else if (now) enter(now);
+    else home();
+  })();
+}

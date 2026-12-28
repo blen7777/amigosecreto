@@ -1,0 +1,247 @@
+/* Motor del juego. No sabe nada de red ni de pantalla: lo usan el servidor (Node) y la demo (navegador). */
+(function (out) {
+  const QUESTION_MS = 20000, DRAW_MS = 6500, MAX_ROUNDS = 8, MAX_PLAYERS = 60, AVATARS = 12;
+  const clean = (v, max) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+
+  function shuffle(list, rand) {
+    const a = [...list];
+    for (let i = a.length - 1; i > 0; i--) { const j = rand(i + 1); [a[i], a[j]] = [a[j], a[i]]; }
+    return a;
+  }
+
+  /* Devuelve {quienRegala: quienRecibe} o null si las restricciones lo hacen imposible.
+     1) Baraja y descarta: todos los sorteos válidos tienen la misma probabilidad.
+     2) Si hay tantas restricciones que casi nada sirve, usa emparejamiento bipartito (Kuhn),
+        que encuentra una solución siempre que exista. */
+  function pair(ids, excl, rand) {
+    const banned = new Set(excl.flatMap(([a, b]) => [a + '|' + b, b + '|' + a]));
+    const ok = (a, b) => a !== b && !banned.has(a + '|' + b);
+    for (let t = 0; t < 2000; t++) {
+      const to = shuffle(ids, rand);
+      if (ids.every((id, i) => ok(id, to[i]))) return Object.fromEntries(ids.map((id, i) => [id, to[i]]));
+    }
+    const giverOf = {};
+    const assign = (g, seen) => {
+      for (const r of shuffle(ids, rand)) {
+        if (!ok(g, r) || seen.has(r)) continue;
+        seen.add(r);
+        if (!giverOf[r] || assign(giverOf[r], seen)) { giverOf[r] = g; return true; }
+      }
+      return false;
+    };
+    for (const g of shuffle(ids, rand)) if (!assign(g, new Set())) return null;
+    return Object.fromEntries(Object.entries(giverOf).map(([r, g]) => [g, r]));
+  }
+
+  class Room {
+    /* hooks: rand(n) entero 0..n-1 · id() texto único · changed() avisa que hay que reenviar el estado */
+    constructor(data, hooks) {
+      this.h = hooks;
+      this.d = data;
+      this.online = new Set();
+      // Tras reiniciar el servidor no quedan temporizadores: se cierra lo que estaba corriendo.
+      if (data.phase === 'question') this.closeQuestion();
+      if (data.phase === 'drawing') data.phase = 'drawn';
+    }
+
+    static create(o, pin, hooks) {
+      return new Room({
+        pin, hostToken: hooks.id(), createdAt: Date.now(), phase: 'lobby',
+        name: clean(o.name, 40) || 'Amigo secreto', budget: clean(o.budget, 30),
+        date: /^\d{4}-\d\d-\d\d$/.test(o.date) ? o.date : '',
+        players: [], excl: [], quiz: null, order: [], step: 0,
+      }, hooks);
+    }
+
+    player(id) { return this.d.players.find(p => p.id === id); }
+    byToken(t) { return this.d.players.find(p => p.token === t); }
+    has(t) { return t === this.d.hostToken || !!this.byToken(t); }
+    later(fn, ms) { clearTimeout(this.timer); this.timer = setTimeout(() => { fn(); this.h.changed(); }, ms); }
+
+    join(o) {
+      const d = this.d, name = clean(o.name, 18);
+      if (['drawing', 'drawn', 'finale'].includes(d.phase)) return { error: 'El sorteo ya se hizo. Pide al anfitrión que reabra la sala.' };
+      if (!name) return { error: 'Escribe tu nombre.' };
+      if (d.players.length >= MAX_PLAYERS) return { error: `La sala está llena (${MAX_PLAYERS} personas).` };
+      if (d.players.some(p => p.name.toLowerCase() === name.toLowerCase())) return { error: 'Ese nombre ya está en la sala. Prueba con tu apellido.' };
+      const p = { id: this.h.id().slice(0, 8), token: this.h.id(), name, avatar: Math.abs(o.avatar | 0) % AVATARS, fact: '', wishes: [], score: 0, opened: false, to: null };
+      d.players.push(p);
+      this.h.changed();
+      return { token: p.token };
+    }
+
+    act(token, type, x = {}) {
+      const isHost = token === this.d.hostToken, me = this.byToken(token);
+      const fn = isHost ? this.hostActs[type] : me && this.playerActs[type];
+      if (!fn) return { error: 'Acción no permitida.' };
+      const error = fn.call(this, x, me);
+      if (error) return { error };
+      this.h.changed();
+      return { ok: true };
+    }
+
+    get playerActs() {
+      return {
+        profile(x, me) {
+          me.fact = clean(x.fact, 120);
+          me.wishes = (Array.isArray(x.wishes) ? x.wishes : []).slice(0, 3).map(w => clean(w, 60)).filter(Boolean);
+        },
+        answer(x, me) {
+          const q = this.d.quiz;
+          if (this.d.phase !== 'question') return 'Se acabó el tiempo.';
+          const r = q.rounds[q.i];
+          if (r.author === me.id || q.answers[me.id] || !r.options.includes(x.id)) return 'Respuesta no válida.';
+          q.answers[me.id] = { id: x.id, left: Math.max(0, q.endsAt - Date.now()) };
+          this.maybeClose();
+        },
+        open(x, me) {
+          if (!['drawn', 'finale'].includes(this.d.phase)) return 'Todavía no hay sorteo.';
+          me.opened = true;
+        },
+      };
+    }
+
+    get hostActs() {
+      const lobby = d => d.phase !== 'lobby' && 'Eso solo se puede en la sala de espera.';
+      return {
+        kick(x) {
+          const d = this.d; if (lobby(d)) return lobby(d);
+          d.players = d.players.filter(p => p.id !== x.id);
+          d.excl = d.excl.filter(e => !e.includes(x.id));
+        },
+        exclude(x) {
+          const d = this.d; if (lobby(d)) return lobby(d);
+          if (x.a === x.b || !this.player(x.a) || !this.player(x.b)) return 'Elige dos personas distintas.';
+          if (d.excl.some(e => e.includes(x.a) && e.includes(x.b))) return 'Esa restricción ya existe.';
+          d.excl.push([x.a, x.b]);
+        },
+        include(x) {
+          const d = this.d; if (lobby(d)) return lobby(d);
+          d.excl = d.excl.filter(e => !(e.includes(x.a) && e.includes(x.b)));
+        },
+        quiz() {
+          const d = this.d; if (lobby(d)) return lobby(d);
+          const authors = d.players.filter(p => p.fact);
+          if (d.players.length < 3 || !authors.length) return 'Hacen falta 3 personas y al menos un dato curioso.';
+          d.players.forEach(p => { p.score = 0; });
+          const rounds = shuffle(authors, this.h.rand).slice(0, MAX_ROUNDS).map(p => {
+            const others = shuffle(d.players.filter(o => o !== p), this.h.rand).slice(0, 3);
+            return { author: p.id, text: p.fact, options: shuffle([p, ...others], this.h.rand).map(o => o.id) };
+          });
+          d.quiz = { rounds, i: -1, answers: {} };
+          this.nextRound();
+        },
+        next() {
+          const d = this.d;
+          if (d.phase === 'question') this.closeQuestion();
+          else if (d.phase === 'answer') this.nextRound();
+          else return 'No hay ronda en curso.';
+        },
+        draw() {
+          const d = this.d;
+          if (!['lobby', 'podium'].includes(d.phase)) return 'El sorteo ya se hizo.';
+          if (d.players.length < 3) return 'Hacen falta al menos 3 personas.';
+          const to = pair(d.players.map(p => p.id), d.excl, this.h.rand);
+          if (!to) return 'Con esas restricciones no hay sorteo posible. Quita alguna.';
+          d.players.forEach(p => { p.to = to[p.id]; p.opened = false; });
+          d.phase = 'drawing';
+          this.later(() => { d.phase = 'drawn'; }, DRAW_MS);
+        },
+        finale() {
+          const d = this.d;
+          if (d.phase !== 'drawn') return 'Primero haz el sorteo.';
+          d.order = []; d.step = 0;
+          for (const s of shuffle(d.players, this.h.rand)) // sigue la cadena: quien recibe es el siguiente en regalar
+            for (let p = s; !d.order.includes(p.id); p = this.player(p.to)) d.order.push(p.id);
+          d.phase = 'finale';
+        },
+        reveal() {
+          const d = this.d;
+          if (d.phase !== 'finale' || d.step >= d.order.length * 2) return 'Ya se revelaron todos.';
+          d.step++; // impar: se muestra quién recibe; par: pasa a la siguiente persona
+        },
+        reopen() {
+          const d = this.d;
+          if (!['podium', 'drawn', 'finale'].includes(d.phase)) return 'Ahora no se puede.';
+          d.players.forEach(p => { p.to = null; p.opened = false; });
+          Object.assign(d, { phase: 'lobby', quiz: null, order: [], step: 0 });
+        },
+      };
+    }
+
+    nextRound() {
+      const d = this.d, q = d.quiz;
+      q.i++; q.answers = {};
+      if (q.i >= q.rounds.length) { d.phase = 'podium'; return; }
+      d.phase = 'question';
+      q.endsAt = Date.now() + QUESTION_MS;
+      this.later(() => this.closeQuestion(), QUESTION_MS);
+    }
+
+    voters() { const q = this.d.quiz; return this.d.players.filter(p => p.id !== q.rounds[q.i].author && this.online.has(p.id)); }
+    maybeClose() {
+      if (this.d.phase !== 'question') return;
+      const v = this.voters();
+      if (v.length && v.every(p => this.d.quiz.answers[p.id])) this.closeQuestion();
+    }
+
+    closeQuestion() {
+      clearTimeout(this.timer);
+      const d = this.d, q = d.quiz, author = q.rounds[q.i].author;
+      let fooled = 0;
+      for (const [id, a] of Object.entries(q.answers)) {
+        const p = this.player(id);
+        a.pts = a.id === author ? 500 + Math.round(500 * Math.min(1, a.left / QUESTION_MS)) : 0;
+        if (!a.pts) fooled++;
+        if (p) p.score += a.pts;
+      }
+      q.fooledPts = fooled * 150; // quien escribió el dato gana por despistar
+      if (this.player(author)) this.player(author).score += q.fooledPts;
+      d.phase = 'answer';
+    }
+
+    setOnline(id, on) {
+      on ? this.online.add(id) : this.online.delete(id);
+      if (!on) this.maybeClose();
+      this.h.changed();
+    }
+
+    /* Lo que puede ver cada quien. La pareja de alguien solo viaja a esa persona, y solo después de abrir su regalo.
+       El anfitrión nunca la recibe. */
+    view(token) {
+      const d = this.d, host = token === d.hostToken, me = this.byToken(token);
+      if (!host && !me) return null;
+      const face = id => { const p = this.player(id); return p && { id: p.id, name: p.name, avatar: p.avatar }; };
+      const ranked = [...d.players].sort((a, b) => b.score - a.score);
+      const v = { role: host ? 'host' : 'player', phase: d.phase, pin: d.pin, name: d.name, budget: d.budget, date: d.date, count: d.players.length };
+
+      if (d.phase === 'question' || d.phase === 'answer') {
+        const q = d.quiz, r = q.rounds[q.i], done = d.phase === 'answer', mine = me && q.answers[me.id];
+        v.quiz = { n: q.i + 1, total: q.rounds.length, text: r.text, options: r.options.map(face).filter(Boolean), left: Math.max(0, q.endsAt - Date.now()), answered: Object.keys(q.answers).length, voters: this.voters().length };
+        if (me) Object.assign(v.quiz, { mine: r.author === me.id, picked: mine ? mine.id : null });
+        if (done) {
+          v.quiz.author = r.author;
+          v.quiz.counts = r.options.map(id => Object.values(q.answers).filter(a => a.id === id).length);
+          if (me) v.quiz.pts = r.author === me.id ? q.fooledPts : mine ? mine.pts : 0;
+        }
+      }
+      if (d.phase === 'answer' || d.phase === 'podium') v.top = ranked.slice(0, 5).map(p => ({ ...face(p.id), score: p.score }));
+      if (d.phase === 'finale') {
+        const shown = Math.ceil(d.step / 2);
+        v.finale = { total: d.order.length, pairs: d.order.slice(0, shown).map(id => [face(id), face(this.player(id).to)]) };
+        if (d.step % 2 === 0 && shown < d.order.length) v.finale.now = face(d.order[shown]);
+      }
+      if (host) {
+        v.players = d.players.map(p => ({ ...face(p.id), ready: !!p.fact, opened: p.opened, online: this.online.has(p.id) }));
+        v.excl = d.excl.map(e => e.map(face));
+        if (d.phase === 'lobby') v.possible = d.players.length < 3 || !!pair(d.players.map(p => p.id), d.excl, this.h.rand);
+      } else {
+        v.me = { id: me.id, name: me.name, avatar: me.avatar, fact: me.fact, wishes: me.wishes, score: me.score, rank: ranked.indexOf(me) + 1, opened: me.opened };
+        if (me.opened && me.to) { const f = this.player(me.to); v.friend = { ...face(f.id), wishes: f.wishes }; }
+      }
+      return v;
+    }
+  }
+
+  Object.assign(out, { Room, pair, AVATARS });
+})(typeof module !== 'undefined' ? module.exports : (window.AmigoSecreto = {}));

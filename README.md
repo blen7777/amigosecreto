@@ -1,0 +1,56 @@
+# Amigo secreto
+
+Sorteo de amigo secreto en vivo. El anfitrión proyecta la sala; cada persona entra desde su celular con un PIN o un código QR, sin cuentas ni instalaciones.
+
+## Usarlo
+
+Requiere Node 18 o superior. No tiene dependencias.
+
+```bash
+npm start      # http://localhost:3000
+npm test       # pruebas del motor
+```
+
+Abre `http://localhost:3000` en la computadora del proyector y crea una sala. El QR lleva la IP de tu red local, así que los celulares deben estar en el mismo wifi. Si no cargan, revisa que el firewall permita el puerto 3000.
+
+`/demo.html` muestra el juego con jugadores de ejemplo, sin usar el servidor.
+
+## Cómo se juega
+
+1. **Sala.** Cada quien elige personaje y escribe un dato curioso y hasta tres deseos. El anfitrión puede indicar quién no puede tocarle a quién.
+2. **¿Quién lo escribió?** (opcional). Hasta 8 rondas de 20 segundos. Acertar rápido da hasta 1000 puntos; quien escribió el dato gana 150 por cada persona que falle.
+3. **Sorteo.** Cuenta regresiva en la pantalla y un regalo por abrir en cada celular, con los deseos de la persona que tocó.
+4. **Gran revelación.** El día de la entrega, el anfitrión vuelve a su sala y muestra las parejas una por una.
+
+Entre el sorteo y la entrega pueden pasar días. Cada persona vuelve desde el mismo navegador («Tus salas») o con su enlace personal.
+
+## Publicarlo en internet
+
+Sirve cualquier hosting que ejecute Node o Docker, con **una sola instancia** (las salas viven en memoria) y un disco persistente.
+
+| Variable | Para qué | Valor por defecto |
+| --- | --- | --- |
+| `PORT` | Puerto | `3000` |
+| `DATA_FILE` | Archivo donde se guardan las salas | `data/salas.json` |
+| `PUBLIC_URL` | Dirección del QR si el anfitrión entra por `localhost` | IP de la red local |
+
+```bash
+docker build -t amigo-secreto .
+docker run -p 3000:3000 -v amigo:/data amigo-secreto
+```
+
+## Privacidad
+
+- El servidor envía cada pareja solo a la persona que le toca, y solo después de abrir su regalo. La pantalla del anfitrión no la recibe.
+- `data/salas.json` guarda las parejas sin cifrar: quien administra el servidor podría leerlo.
+- Las salas se descartan al reiniciar el servidor si tienen más de 90 días.
+
+## Código
+
+- `public/engine.js`: reglas, puntos y sorteo. No depende de la red ni de la pantalla.
+- `server.js`: HTTP, estado en vivo (SSE) y guardado.
+- `public/app.js`: pantallas del anfitrión y del celular.
+- `public/online.js`: inicio, sesiones y conexión con el servidor.
+- `public/demo.js`: demo con jugadores de ejemplo.
+
+Incluye [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) (MIT) y las tipografías Lilita One y Figtree (SIL OFL 1.1).

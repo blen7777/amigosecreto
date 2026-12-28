@@ -1,0 +1,256 @@
+/* Interfaz. mountGame(root, conn) pinta el estado que llega del motor; sirve igual para servidor y demo.
+   conn = { send(tipo, datos) -> Promise<{ok|error}>, listen(cb), link(), joinUrl, demo } */
+(function (out) {
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  const plural = (n, a, b) => `${n} ${n === 1 ? a : b}`;
+
+  /* ---------- dibujos ---------- */
+  const SKIN = [['#ff8fab', '#7a0f2b'], ['#ffd23f', '#0b6b62'], ['#4cc9b0', '#0b4f4a'], ['#5b8def', '#ffd23f'], ['#ff9f43', '#5a2a00'], ['#fff3e6', '#1d56c9'],
+    ['#b07cf0', '#ffe08a'], ['#9ad14b', '#25521a'], ['#ff6f59', '#fff3e6'], ['#7fd6ff', '#0b3c7a'], ['#f7b2d9', '#5b2a86'], ['#c98b5a', '#fff3e6']];
+  const EYES = ['<circle cx="42" cy="76" r="5"/><circle cx="78" cy="76" r="5"/>',
+    '<path d="M36 78q6-9 12 0M72 78q6-9 12 0" fill="none" stroke="#2a0a12" stroke-width="4" stroke-linecap="round"/>',
+    '<circle cx="42" cy="75" r="8" fill="#fff"/><circle cx="78" cy="75" r="8" fill="#fff"/><circle cx="44" cy="76" r="4"/><circle cx="76" cy="76" r="4"/>',
+    '<circle cx="42" cy="76" r="5"/><path d="M72 77h13" stroke="#2a0a12" stroke-width="4" stroke-linecap="round"/>'];
+  const MOUTH = ['<path d="M50 88q10 10 20 0" fill="none" stroke="#2a0a12" stroke-width="4" stroke-linecap="round"/>', '<path d="M49 87h22q-2 13-11 13t-11-13z"/>', '<circle cx="60" cy="92" r="5"/>'];
+  const DOTS = '<g fill="#fff" opacity=".45"><circle cx="30" cy="62" r="4"/><circle cx="31" cy="100" r="4"/><circle cx="88" cy="60" r="4"/><circle cx="91" cy="99" r="4"/></g>';
+  const LINES = '<path d="M24 100l10 10M22 58l8-6M98 60l-8-8M98 98l-12 12" stroke="#fff" stroke-width="5" opacity=".45"/>';
+  function gift(i, open) {
+    const [box, bow] = SKIN[i % SKIN.length] || SKIN[0];
+    const lid = `<g class="lid"><path d="M60 32C40 4 18 14 30 26q8 8 30 8 22 0 30-8c12-12-10-22-30 6z" fill="${bow}"/><rect x="14" y="32" width="92" height="19" rx="5" fill="${box}"/><rect x="14" y="44" width="92" height="7" rx="3" opacity=".14"/><rect x="52" y="32" width="16" height="19" fill="${bow}"/></g>`;
+    return `<svg class="gift${open ? ' open' : ''}" viewBox="0 0 120 124" aria-hidden="true"><ellipse cx="60" cy="118" rx="44" ry="5" opacity=".22"/><rect x="20" y="48" width="80" height="68" rx="8" fill="${box}"/>${i % 3 === 0 ? DOTS : i % 3 === 1 ? LINES : ''}<path d="M88 48h4a8 8 0 0 1 8 8v52a8 8 0 0 1-8 8h-4z" opacity=".13"/><rect x="54" y="48" width="12" height="16" fill="${bow}"/><rect x="54" y="104" width="12" height="12" fill="${bow}"/><g fill="#2a0a12">${EYES[i % 4]}${MOUTH[i % 5 % 3]}</g>${lid}</svg>`;
+  }
+  const SHAPE = ['M12 1l3.2 7.2 7.8.8-5.9 5.2 1.7 7.7L12 18l-6.8 3.9 1.7-7.7L1 9l7.8-.8z', // estrella
+    'M12 2a7 7 0 0 0-7 7v6l-2 3h18l-2-3V9a7 7 0 0 0-7-7zM9 20a3 3 0 0 0 6 0z', // campana
+    'M12 21C2 14 1 10 1 7.500a5.500 5.500 0 0 1 11-1 5.500 5.500 0 0 1 11 1C23 10 22 14 12 21z', // corazón
+    'M12 1l6 8h-3l5 7h-6v6h-4v-6H4l5-7H6z']; // árbol
+  const shape = i => `<svg class="shape" viewBox="0 0 24 24" aria-hidden="true"><path d="${SHAPE[i]}" fill="currentColor"/></svg>`;
+  const confetti = () => `<div class="confetti" aria-hidden="true">${Array.from({ length: 46 }, (_, i) =>
+    `<i style="left:${(i * 37) % 100}%;background:${['#ffd23f', '#fff3e6', '#4cc9b0', '#ff8fab', '#5b8def'][i % 5]};animation-delay:${(i % 12) * .12}s;animation-duration:${2.4 + (i % 7) * .3}s"></i>`).join('')}</div>`;
+
+  /* ---------- sonido (solo en la pantalla del anfitrión) ---------- */
+  let ac;
+  const note = (f, at = 0, len = .16, type = 'triangle', vol = .16) => {
+    if (!ac) return;
+    const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime + at;
+    o.type = type; o.frequency.value = f;
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t + len);
+    o.connect(g).connect(ac.destination); o.start(t); o.stop(t + len);
+  };
+  const SOUND = {
+    join: () => { note(620); note(930, .08); },
+    question: () => [392, 523, 659].forEach((f, i) => note(f, i * .1)),
+    answer: () => [523, 659, 784].forEach((f, i) => note(f, i * .07, .3)),
+    drawing: () => { for (let i = 0; i < 60; i++) note(90 + i * 2, i * .1, .07, 'square', .05); },
+    fanfare: () => [523, 523, 523, 698, 880].forEach((f, i) => note(f, i * .15, i > 2 ? .5 : .14)),
+  };
+
+  /* ---------- piezas ---------- */
+  const person = (p, extra = '', cls = '') => `<li class="person ${cls}">${gift(p.avatar)}<b>${esc(p.name)}</b>${extra}</li>`;
+  const btn = (act, label, cls = '', attrs = '') => `<button type="button" data-do="${act}" class="${cls}" ${attrs}>${label}</button>`;
+  const rules = s => [s.budget && `Presupuesto: ${esc(s.budget)}`, s.date && `Entrega: ${esc(day(s.date))}`].filter(Boolean).join(' · ');
+  function day(iso) {
+    const [y, m, d] = iso.split('-').map(Number);
+    return new Date(y, m - 1, d).toLocaleDateString('es', { weekday: 'long', day: 'numeric', month: 'long' });
+  }
+  const board = top => {
+    const max = Math.max(1, ...top.map(p => p.score));
+    return `<ol class="board">${top.map(p => `<li>${gift(p.avatar)}<b>${esc(p.name)}</b><span class="bar"><i style="width:${p.score / max * 100}%"></i></span><em>${p.score}</em></li>`).join('')}</ol>`;
+  };
+  function qr(text) {
+    if (!text || !window.qrcode) return '<p class="noqr">Aquí aparece el código QR en la versión real</p>';
+    const q = window.qrcode(0, 'M'); q.addData(text); q.make();
+    const n = q.getModuleCount(); let d = '';
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (q.isDark(y, x)) d += `M${x} ${y}h1v1h-1z`;
+    return `<svg viewBox="-3 -3 ${n + 6} ${n + 6}" role="img" aria-label="Código QR para entrar a la sala" shape-rendering="crispEdges"><path d="${d}" fill="#2a0a12"/></svg>`;
+  }
+  const options = (q, tag) => `<div class="opts">${q.options.map((o, i) => {
+    const right = q.author === o.id, state = q.author ? (right ? 'right' : 'wrong') : '';
+    return `<${tag} class="opt o${i} ${state} ${q.picked === o.id ? 'picked' : ''}" ${tag === 'button' ? `type="button" data-do="answer" data-id="${esc(o.id)}"` : ''}>${shape(i)}<b>${esc(o.name)}</b>${q.counts ? `<em>${q.counts[i]}</em>` : ''}</${tag}>`;
+  }).join('')}</div>`;
+
+  /* ---------- pantallas del anfitrión: [clave, tono, estructura fija, partes que cambian] ---------- */
+  const HOST = {
+    lobby(s, u, conn) {
+      const url = conn.joinUrl || '', pick = `<option value="">Persona…</option>` + s.players.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');
+      const facts = s.players.filter(p => p.ready).length;
+      const why = s.count < 3 ? 'Faltan personas: se necesitan al menos 3.' : !s.possible ? 'Con esas restricciones no hay sorteo posible. Quita alguna.' : `${plural(facts, 'persona ya escribió', 'personas ya escribieron')} su dato curioso.`;
+      return ['', 'red', `<section class="invite"><div><p>Entra en <b>${esc(url.replace(/^https?:\/\//, '').replace(/\/\?.*$/, '') || 'la dirección del juego')}</b> con este PIN</p><strong class="pin">${s.pin.slice(0, 3)} ${s.pin.slice(3)}</strong><p>${rules(s)}</p></div><div class="qr">${qr(url)}</div></section>
+        <section class="floor"><ul class="crowd" data-p="crowd"></ul></section>
+        <footer class="bar-end"><p data-p="why" role="status"></p><div class="acts" data-p="acts"></div>
+        <details class="excl"><summary data-p="exn"></summary><p>Dos personas de esta lista nunca se tocarán entre sí: parejas, hermanos, jefe y asistente.</p><form data-form="exclude"><label>Primera<select name="a" data-p="pa"></select></label><label>Segunda<select name="b" data-p="pb"></select></label><button>Agregar</button></form><ul class="chips" data-p="chips"></ul></details></footer>`,
+      {
+        crowd: s.players.map(p => person(p, `<small>${p.online ? (p.ready ? 'Listo' : 'Escribiendo…') : 'Sin conexión'}</small>${btn('kick', '×', 'kick', `data-id="${esc(p.id)}" data-sure="¿Quitar?" aria-label="Quitar a ${esc(p.name)}"`)}`, (u.seen.has(p.id) ? '' : 'pop ') + (p.online ? '' : 'off'))).join('') || '<li class="empty">Esperando a la primera persona…</li>',
+        why: why,
+        acts: btn('quiz', 'Jugar «¿Quién lo escribió?»', 'ghost', s.count < 3 || !facts ? 'disabled' : '') + btn('draw', 'Sortear ahora', '', s.count < 3 || !s.possible ? 'disabled' : ''),
+        exn: `Quién no puede tocarle a quién (${s.excl.length})`, pa: pick, pb: pick,
+        chips: s.excl.map(([a, b]) => `<li>${esc(a.name)} y ${esc(b.name)} ${btn('include', '×', 'kick', `data-a="${esc(a.id)}" data-b="${esc(b.id)}" aria-label="Quitar restricción"`)}</li>`).join(''),
+      }];
+    },
+    question: s => [s.quiz.n, 'yellow', `<div class="qhead"><p>Ronda ${s.quiz.n} de ${s.quiz.total} · ¿Quién lo escribió?</p><div class="clock"><i style="animation-duration:${s.quiz.left}ms"></i></div></div>
+      <blockquote>${esc(s.quiz.text)}</blockquote>${options(s.quiz, 'div')}<footer class="bar-end"><p data-p="n" role="status"></p><div class="acts">${btn('next', 'Cerrar respuestas', 'ghost')}</div></footer>`,
+      { n: `<span data-clock></span> s · Respondieron ${s.quiz.answered} de ${s.quiz.voters}` }],
+    answer: s => [s.quiz.n, 'yellow', `<div class="qhead"><p>Lo escribió <b>${esc((s.quiz.options.find(o => o.id === s.quiz.author) || {}).name)}</b></p></div><blockquote class="small">${esc(s.quiz.text)}</blockquote>${options(s.quiz, 'div')}${board(s.top.slice(0, 3))}
+      <footer class="bar-end"><p></p><div class="acts">${btn('next', s.quiz.n < s.quiz.total ? 'Siguiente ronda' : 'Ver el podio')}</div></footer>`, {}],
+    podium: s => ['', 'red', `${confetti()}<h2>Quien mejor conoce al grupo</h2><ol class="podium">${s.top.slice(0, 3).map(p => `<li>${gift(p.avatar)}<b>${esc(p.name)}</b><em>${p.score}</em></li>`).join('')}</ol>
+      <footer class="bar-end"><p>Ahora sí: el sorteo.</p><div class="acts">${btn('reopen', 'Volver a la sala', 'ghost')}${btn('draw', 'Sortear')}</div></footer>`, {}],
+    drawing: s => ['', 'night', `<div class="ring">${s.players.slice(0, 16).map((p, i, a) => `<span style="--a:${360 / a.length * i}deg">${gift(p.avatar)}</span>`).join('')}<strong data-count>5</strong></div><p class="mid">Mezclando los nombres…</p>`, {}],
+    drawn(s) {
+      const n = s.players.filter(p => p.opened).length;
+      return ['', 'red', `${confetti()}<h2>Mira tu celular</h2><p class="mid">Tu amigo secreto está ahí. No lo digas en voz alta.</p><ul class="crowd wide" data-p="crowd"></ul>
+        <footer class="bar-end"><p data-p="n" role="status"></p><div class="acts">${btn('reopen', 'Anular el sorteo', 'ghost', 'data-sure="¿Anular? Se borran las parejas"')}${btn('finale', 'Gran revelación', '', 'data-sure="¿Ya es el día? Se verán las parejas"')}</div></footer>`,
+      { crowd: s.players.map(p => `<li class="person">${gift(p.avatar, p.opened)}<b>${esc(p.name)}</b><small>${p.opened ? 'Ya lo abrió' : p.online ? 'Sin abrir' : 'Sin conexión'}</small></li>`).join(''), n: `${n} de ${s.count} ya abrieron su regalo` }];
+    },
+    finale(s) {
+      const f = s.finale, last = f.pairs[f.pairs.length - 1], end = f.pairs.length === f.total && !f.now;
+      const duo = (a, b) => `<div class="duo"><div>${gift(a.avatar)}<b>${esc(a.name)}</b></div><p>le regala a</p><div>${b ? gift(b.avatar) + `<b>${esc(b.name)}</b>` : '<span class="who">?</span><b>…</b>'}</div></div>`;
+      return [f.pairs.length + (f.now ? 'q' : 'a'), f.now ? 'night' : 'red', `${f.now ? '' : confetti()}${f.now ? duo(f.now) : duo(...last)}${end ? `<ul class="chain">${f.pairs.map(([a, b]) => `<li>${esc(a.name)} → ${esc(b.name)}</li>`).join('')}</ul>` : ''}
+        <footer class="bar-end"><p>${f.pairs.length} de ${f.total} reveladas</p><div class="acts">${end ? btn('reopen', 'Jugar otra vez', '', 'data-sure="¿Borrar este sorteo?"') : btn('reveal', f.now ? 'Revelar' : f.pairs.length < f.total ? 'Siguiente' : 'Ver todas')}</div></footer>`, {}];
+    },
+  };
+
+  /* ---------- pantallas del celular ---------- */
+  const wait = (s, title, text, tone = 'red') => ['', tone, `<div class="solo">${gift(s.me.avatar)}<h2>${title}</h2><p>${text}</p></div>`, {}];
+  const PLAY = {
+    lobby: s => profile(s, 'Ya estás dentro. Prepárate mientras llegan los demás.'),
+    question(s) {
+      const q = s.quiz;
+      if (q.mine) return [q.n, 'yellow', `<div class="solo">${gift(s.me.avatar)}<h2>¡Este dato es tuyo!</h2><p>Disimula: ganas 150 puntos por cada persona que falle.</p></div>`, {}];
+      if (q.picked) return [q.n + 'x', 'yellow', `<div class="solo">${gift(s.me.avatar)}<h2>Respuesta enviada</h2><p>Dijiste ${esc((q.options.find(o => o.id === q.picked) || {}).name)}.</p></div>`, {}];
+      return [q.n, 'yellow', `<div class="qhead"><p>¿Quién lo escribió? <span data-clock></span> s</p><div class="clock"><i style="animation-duration:${q.left}ms"></i></div></div><blockquote class="small">${esc(q.text)}</blockquote>${options(q, 'button')}`, {}];
+    },
+    answer(s) {
+      const q = s.quiz, who = (q.options.find(o => o.id === q.author) || {}).name;
+      const t = q.mine ? (q.pts ? 'Los despistaste' : 'Te conocen demasiado bien') : q.pts ? '¡Correcto!' : q.picked ? 'Casi' : 'Sin respuesta';
+      return [q.n, q.pts ? 'teal' : 'night', `<div class="solo">${gift(s.me.avatar)}<h2>${t}</h2><p>${q.mine ? '' : `Lo escribió ${esc(who)}.`}</p><strong class="pts">+${q.pts}</strong><p>${s.me.score} puntos · lugar ${s.me.rank} de ${s.count}</p></div>`, {}];
+    },
+    podium: s => wait(s, `Lugar ${s.me.rank} de ${s.count}`, `${s.me.score} puntos. Ahora viene el sorteo: mira la pantalla.`),
+    drawing: s => wait(s, 'Mezclando los nombres…', 'En un momento te llega tu regalo.', 'night'),
+    drawn(s, u) {
+      if (!s.me.opened || !s.friend) return ['shut', 'night', `<div class="solo"><h2>¿A quién le regalas?</h2>${btn('tap', gift(1), 'present', 'aria-label="Abrir el regalo"')}<p data-tap>Que nadie más vea tu pantalla. Tócalo 3 veces.</p></div>`, {}];
+      if (u.covered) return ['cover', 'night', `<div class="solo">${gift(1)}<h2>Tu amigo secreto está guardado</h2>${btn('peek', 'Ver quién es')}</div>`, {}];
+      const f = s.friend;
+      return ['open' + u.party, 'red', `${u.party ? confetti() : ''}<div class="solo friend"><p>Le regalas a</p>${gift(f.avatar)}<h2>${esc(f.name)}</h2><div class="wishes" data-p="w"></div><p>${rules(s)}</p><div class="acts">${btn('hide', 'Ocultar', 'ghost')}${btn('edit', 'Editar mis deseos', 'ghost')}</div>${btn('link', 'Copiar mi enlace para volver', 'text')}</div>`,
+        { w: f.wishes.length ? `<b>Le gustaría</b><ul>${f.wishes.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : '<p>Todavía no ha escrito deseos. Si los agrega, aparecerán aquí.</p>' }];
+    },
+    finale(s) {
+      const mine = s.finale.pairs.find(p => p[1].id === s.me.id);
+      return [mine ? 'yes' : 'no', mine ? 'red' : 'night', mine ? `${confetti()}<div class="solo"><p>Tu amigo secreto era</p>${gift(mine[0].avatar)}<h2>${esc(mine[0].name)}</h2></div>` : `<div class="solo">${gift(s.me.avatar)}<h2>Mira la pantalla</h2><p>Están por revelar quién te regala.</p></div>`, {}];
+    },
+  };
+  function profile(s, intro) {
+    const locked = s.phase !== 'lobby';
+    return ['form', 'red', `<div class="me">${gift(s.me.avatar)}<div><h2>${esc(s.me.name)}</h2><p>${intro}</p></div></div>
+      <form data-form="profile" class="card"><label ${locked ? 'hidden' : ''}>Un dato curioso sobre ti<textarea name="fact" rows="2" maxlength="120" placeholder="Una vez gané un concurso de comer pupusas">${esc(s.me.fact)}</textarea><small>Saldrá en la pantalla sin tu nombre, para que adivinen.</small></label>
+      <fieldset><legend>Qué te gustaría recibir</legend>${[0, 1, 2].map(i => `<input name="wish" maxlength="60" aria-label="Deseo ${i + 1}" placeholder="${['Café de especialidad', 'Una novela de misterio', 'Calcetines divertidos'][i]}" value="${esc(s.me.wishes[i])}">`).join('')}<small>Solo lo verá quien te saque en el sorteo.</small></fieldset>
+      <button>Guardar</button><p role="status" class="msg" data-saved></p></form>${btn('link', 'Copiar mi enlace para volver', 'text')}`, {}];
+  }
+
+  /* ---------- montaje ---------- */
+  function mountGame(root, conn) {
+    const u = { seen: new Set(), covered: true, party: '', editing: false, taps: 0 };
+    let key, last = {}, s, endAt = 0, drawAt = 0, phase, sound = false;
+    root.classList.add('app');
+    root.innerHTML = '<div class="screen t-red"><p class="mid">Conectando…</p></div>';
+
+    const say = (text, link) => {
+      const t = root.querySelector('.toast'); if (!t) return;
+      t.textContent = text; t.hidden = false;
+      if (link) { const i = document.createElement('input'); i.readOnly = true; i.value = link; i.setAttribute('aria-label', 'Enlace'); t.append(i); i.select(); }
+      clearTimeout(say.t); say.t = setTimeout(() => { t.hidden = true; }, link ? 15000 : 4000);
+    };
+    const send = async (type, data) => { const r = await conn.send(type, data); if (r.error) say(r.error); return r; };
+
+    function paint(next) {
+      s = next;
+      const host = s.role === 'host';
+      if (s.quiz) endAt = performance.now() + s.quiz.left;
+      if (s.phase !== phase) {
+        if (s.phase === 'drawing') { drawAt = performance.now() + 5500; u.taps = 0; u.covered = true; u.party = ''; }
+        if (s.phase !== 'drawn') u.editing = false;
+        if (host && sound && phase) (SOUND[s.phase] || (['podium', 'drawn'].includes(s.phase) ? SOUND.fanfare : () => {}))();
+        phase = s.phase;
+      }
+      const [k, tone, shell, parts] = host ? HOST[s.phase](s, u, conn)
+        : u.editing ? profile(s, 'Quien te regala verá los cambios.') : PLAY[s.phase](s, u);
+      const full = s.phase + '|' + k + (u.editing ? '|edit' : '');
+      if (full !== key) {
+        root.innerHTML = `<div class="screen t-${tone} ${host ? 'host' : 'phone'}"><header><b>${esc(s.name)}</b>${host ? `<span>PIN ${s.pin}</span>${btn('sound', sound ? 'Sonido: sí' : 'Sonido: no', 'text')}${conn.demo ? '' : btn('full', 'Pantalla completa', 'text') + btn('link', 'Mi enlace', 'text')}` : u.editing ? btn('back', 'Volver', 'text') : `<span>${esc(s.me.name)}</span>`}</header><main>${shell}</main><div class="toast" role="status" hidden></div></div>`;
+        key = full; last = {};
+      }
+      for (const [n, html] of Object.entries(parts)) if (last[n] !== html) {
+        const el = root.querySelector(`[data-p="${n}"]`), v = el.value;
+        el.innerHTML = html; last[n] = html;
+        if (v && el.tagName === 'SELECT') el.value = v;
+      }
+      if (host) s.players.forEach(p => { if (!u.seen.has(p.id)) { u.seen.add(p.id); if (sound) SOUND.join(); } });
+      tick();
+    }
+    function tick() {
+      root.querySelectorAll('[data-clock]').forEach(e => { e.textContent = Math.max(0, Math.ceil((endAt - performance.now()) / 1000)); });
+      const c = root.querySelector('[data-count]');
+      if (c) c.textContent = Math.max(1, Math.ceil((drawAt - performance.now()) / 1100));
+    }
+    const beat = setInterval(tick, 250);
+
+    const LOCAL = {
+      sound(b) { sound = !sound; if (sound) { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); SOUND.join(); } b.textContent = sound ? 'Sonido: sí' : 'Sonido: no'; },
+      full() { const e = document.documentElement; (document.fullscreenElement ? document.exitFullscreen() : e.requestFullscreen ? e.requestFullscreen() : Promise.reject()).catch(() => say('Este navegador no permite pantalla completa.')); },
+      async link() {
+        if (!conn.link) return say('En la demo no hay enlace personal.');
+        const l = conn.link();
+        try { await navigator.clipboard.writeText(l); say('Enlace copiado. Es personal: no lo compartas.'); } catch { say('Copia y guarda este enlace. Es personal:', l); }
+      },
+      async tap(b) {
+        u.taps++; b.classList.remove('shake'); void b.offsetWidth; b.classList.add('shake');
+        if (navigator.vibrate) navigator.vibrate(40);
+        const p = root.querySelector('[data-tap]');
+        if (u.taps < 3) { p.textContent = u.taps === 1 ? 'Dos más…' : '¡Una más!'; return; }
+        u.covered = false; u.party = '!';
+        const r = await send('open'); if (r.error) { u.taps = 0; u.covered = true; }
+      },
+      peek() { u.covered = false; u.party = ''; paint(s); },
+      hide() { u.covered = true; paint(s); },
+      edit() { u.editing = true; paint(s); },
+      back() { u.editing = false; paint(s); },
+    };
+    const onClick = e => {
+      const b = e.target.closest('[data-do]'); if (!b || b.disabled) return;
+      const act = b.dataset.do;
+      if (b.dataset.sure && !b.dataset.armed) { // confirmar con un segundo toque
+        const was = b.textContent; b.dataset.armed = 1; b.textContent = b.dataset.sure;
+        setTimeout(() => { if (b.isConnected) { delete b.dataset.armed; b.textContent = was; } }, 4000);
+        return;
+      }
+      if (LOCAL[act]) LOCAL[act](b); else send(act, { id: b.dataset.id, a: b.dataset.a, b: b.dataset.b });
+    };
+    const onSubmit = async e => {
+      const f = e.target; if (!f.dataset.form) return;
+      e.preventDefault();
+      if (f.dataset.form === 'exclude') { const r = await send('exclude', { a: f.a.value, b: f.b.value }); if (!r.error) f.reset(); return; }
+      const r = await send('profile', { fact: f.fact.value, wishes: [...f.querySelectorAll('[name=wish]')].map(i => i.value) });
+      const m = f.querySelector('[data-saved]'); if (!r.error && m) m.textContent = 'Guardado. Puedes cambiarlo cuando quieras.';
+    };
+    root.addEventListener('click', onClick); root.addEventListener('submit', onSubmit);
+    const stop = conn.listen(paint);
+    return () => { clearInterval(beat); stop && stop(); root.removeEventListener('click', onClick); root.removeEventListener('submit', onSubmit); };
+  }
+
+  /* Formulario de entrada. onJoin({pin,name,avatar}) devuelve {error} si algo falla. */
+  function joinForm(root, { pin = '', askPin = true, onJoin, note = '' }) {
+    const pick = Math.floor(Math.random() * SKIN.length);
+    root.classList.add('app');
+    root.innerHTML = `<div class="screen t-red phone"><main><form class="card join"><h2>Entrar a la sala</h2>${note}
+      <label ${askPin ? '' : 'hidden'}>PIN de la sala<input name="pin" inputmode="numeric" autocomplete="off" maxlength="7" value="${esc(pin)}" class="pinbox"></label>
+      <label>Tu nombre<input name="name" maxlength="18" autocomplete="given-name"></label>
+      <fieldset class="faces"><legend>Tu personaje</legend>${SKIN.map((_, i) => `<label><input type="radio" name="avatar" value="${i}" ${i === pick ? 'checked' : ''} aria-label="Personaje ${i + 1}">${gift(i)}</label>`).join('')}</fieldset>
+      <button>Entrar</button><p class="msg" role="alert"></p></form></main></div>`;
+    root.querySelector('form').addEventListener('submit', async e => {
+      e.preventDefault();
+      const f = e.target, b = f.querySelector('button'); b.disabled = true;
+      const r = await onJoin({ pin: f.pin.value.replace(/\D/g, ''), name: f.elements.name.value, avatar: +f.avatar.value });
+      if (r && r.error) { b.disabled = false; f.querySelector('.msg').textContent = r.error; }
+    });
+  }
+
+  Object.assign(out, { mountGame, joinForm, gift, esc });
+})(window.AmigoSecreto = window.AmigoSecreto || {});
