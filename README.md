@@ -22,8 +22,9 @@ Abre `http://localhost:3000` en la computadora del proyector y crea una sala. El
 2. **¿Quién lo escribió?** (opcional). Hasta 8 rondas de 20 segundos. Acertar rápido da hasta 1000 puntos; quien escribió el dato gana 150 por cada persona que falle.
 3. **Sorteo.** Cuenta regresiva en la pantalla y un regalo por abrir en cada celular, con los deseos de la persona que tocó.
    Todos ven cuántos días faltan. Cada quien puede marcar «Ya tengo el regalo»; el anfitrión solo ve el total.
+   También puede apostar quién le regala; la apuesta se ve en la revelación.
    Hasta la revelación, quien regala puede mandar pistas anónimas y quien recibe puede contestar o dejar de recibirlas.
-4. **Gran revelación.** El día de la entrega, el anfitrión vuelve a su sala y muestra las parejas una por una.
+4. **Gran revelación.** El día de la entrega, el anfitrión vuelve a su sala y muestra las parejas una por una, y quién adivinó.
 
 El anfitrión puede cambiar el día, la hora, el lugar y el presupuesto en «Datos de la entrega», antes o después del sorteo.
 

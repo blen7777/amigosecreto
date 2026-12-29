@@ -28,7 +28,7 @@
       crew.forEach((b, i) => {
         if (!room.has(b)) return;
         if (d.phase === 'question') once(b + 'q' + d.quiz.i, () => { if (d.phase !== 'question') return; const o = d.quiz.rounds[d.quiz.i].options; room.act(b, 'answer', { id: o[Math.floor(Math.random() * o.length)] }); }, 2500 + Math.random() * 6000);
-        if (d.phase === 'drawn') once(b + 'o', () => { room.act(b, 'open'); room.act(b, 'note', { text: HINTS[i % HINTS.length] }); }, 1500 + i * 1300);
+        if (d.phase === 'drawn') once(b + 'o', () => { room.act(b, 'open'); room.act(b, 'note', { text: HINTS[i % HINTS.length] }); const o = d.players.filter(p => p !== room.byToken(b)); room.act(b, 'guess', { id: o[Math.floor(Math.random() * o.length)].id }); }, 1500 + i * 1300);
         if (d.phase === 'drawn' && i % 2 === 0) once(b + 'g', () => room.act(b, 'got', { on: true }), 6000 + i * 2500);
         if (['answer', 'podium', 'drawn', 'finale'].includes(d.phase)) once(b + d.phase + (d.quiz ? d.quiz.i : ''), () => room.act(b, 'react', { e: Math.floor(Math.random() * A.REACTIONS.length) }), 600 + Math.random() * 2500);
       });

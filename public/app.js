@@ -116,12 +116,14 @@
       const n = s.players.filter(p => p.opened).length;
       return ['', 'red', `${confetti()}<h2>Mira tu celular</h2><p class="mid">Tu amigo secreto está ahí. No lo digas en voz alta.</p><p class="mid info" data-p="info"></p><ul class="crowd wide" data-p="crowd"></ul>
         <footer class="bar-end"><p data-p="n" role="status"></p><div class="acts">${btn('reopen', 'Anular el sorteo', 'ghost', 'data-sure="¿Anular? Se borran las parejas"')}${btn('finale', 'Gran revelación', '', 'data-sure="¿Ya es el día? Se verán las parejas"')}</div>${event(s)}</footer>`,
-      { info: rules(s), crowd: s.players.map(p => `<li class="person">${gift(p.avatar, p.opened)}<b>${esc(p.name)}</b><small>${p.opened ? 'Ya lo abrió' : p.online ? 'Sin abrir' : 'Sin conexión'}</small></li>`).join(''), n: `Ya vieron a quién le regalan: ${n} de ${s.count}<br>${s.got === s.count ? '¡Todos los regalos están listos!' : `Regalos listos: ${s.got} de ${s.count}`}` }];
+      { info: rules(s), crowd: s.players.map(p => `<li class="person">${gift(p.avatar, p.opened)}<b>${esc(p.name)}</b><small>${p.opened ? 'Ya lo abrió' : p.online ? 'Sin abrir' : 'Sin conexión'}</small></li>`).join(''), n: `Ya vieron a quién le regalan: ${n} de ${s.count}<br>${s.got === s.count ? '¡Todos los regalos están listos!' : `Regalos listos: ${s.got} de ${s.count}`}<br>Apuestas de quién regala: ${s.bets} de ${s.count}` }];
     },
     finale(s) {
       const f = s.finale, last = f.pairs[f.pairs.length - 1], end = f.step === f.total * 2;
       const duo = (a, b) => `<div class="duo"><div>${gift(a.avatar)}<b>${esc(a.name)}</b></div><p>le regala a</p><div>${b ? gift(b.avatar) + `<b>${esc(b.name)}</b>` : '<span class="who">?</span><b>…</b>'}</div></div>`;
-      return ['paso' + f.step, f.now ? 'night' : 'red', `${f.now ? '' : confetti()}${end ? '<h2>Todas las parejas</h2>' : f.now ? duo(f.now) : duo(...last)}${end ? `<ul class="chain">${f.pairs.map(([a, b]) => `<li>${esc(a.name)} → ${esc(b.name)}</li>`).join('')}</ul>` : ''}
+      const hits = f.pairs.filter(([a, , g]) => g && g.id === a.id), bets = f.pairs.filter(p => p[2]).length;
+      const bet = ([a, b, g]) => !g ? '' : `<p class="mid bet">${g.id === a.id ? `🎯 ¡${esc(b.name)} lo adivinó!` : `${esc(b.name)} creía que era ${esc(g.name)}`}</p>`;
+      return ['paso' + f.step, f.now ? 'night' : 'red', `${f.now ? '' : confetti()}${end ? '<h2>Todas las parejas</h2>' : f.now ? duo(f.now) : duo(...last) + bet(last)}${end && bets ? `<p class="mid bet">${hits.length ? `🎯 ${hits.length === 1 ? 'Adivinó quién le' : 'Adivinaron quién les'} regalaba: ${hits.map(p => esc(p[1].name)).join(', ')}` : 'Nadie adivinó quién le regalaba. ¡Qué bien guardaron el secreto!'}</p>` : ''}${end ? `<ul class="chain">${f.pairs.map(([a, b]) => `<li>${esc(a.name)} → ${esc(b.name)}</li>`).join('')}</ul>` : ''}
         <footer class="bar-end"><p>${f.pairs.length} de ${f.total} reveladas</p><div class="acts">${end ? btn('reopen', 'Jugar otra vez', '', 'data-sure="¿Borrar este sorteo?"') : btn('reveal', f.now ? 'Revelar' : f.pairs.length < f.total ? 'Siguiente' : 'Ver todas', '', `data-from="paso${f.step}"`)}</div></footer>`, {}];
     },
   };
@@ -144,21 +146,26 @@
     podium: s => wait(s, `Lugar ${s.me.rank} de ${s.count}`, `${s.me.score} puntos. Ahora viene el sorteo: mira la pantalla.`),
     drawing: s => wait(s, 'Mezclando los nombres…', 'En un momento te llega tu regalo.', 'night'),
     drawn(s, u) {
+      if (u.guessing && s.me.opened && s.friend) return guess(s);
       if (u.chat && s.me.opened && s.friend) return chat(s, u.chat);
       if (!s.me.opened || !s.friend) return ['shut', 'night', `<div class="solo"><h2>¿A quién le regalas?</h2>${btn('tap', gift(1), 'present', 'aria-label="Abrir el regalo"')}<p data-tap>Que nadie más vea tu pantalla. Tócalo 3 veces.</p></div>`, {}];
-      if (u.covered) return ['cover', 'night', `<div class="solo">${gift(1)}<h2>Tu amigo secreto está guardado</h2>${btn('peek', 'Ver quién es')}<div data-p="in"></div><p class="info" data-p="info"></p></div>`, { in: inbox(s), info: rules(s) }];
+      if (u.covered) return ['cover', 'night', `<div class="solo">${gift(1)}<h2>Tu amigo secreto está guardado</h2>${btn('peek', 'Ver quién es')}<div data-p="in"></div><p class="info" data-p="info"></p></div>`, { in: inbox(s) + bet(s), info: rules(s) }];
       const f = s.friend;
       return ['open' + u.party, 'red', `${u.party ? confetti() : ''}<div class="solo friend"><p>Le regalas a</p>${gift(f.avatar)}<h2>${esc(f.name)}</h2><div class="wishes" data-p="w"></div><div data-p="got"></div><div class="acts" data-p="notes"></div><p class="info" data-p="info"></p><div class="acts">${btn('hide', 'Ocultar', 'ghost')}${btn('edit', 'Editar mis deseos', 'ghost')}</div>${keep(s, u)}</div>`,
         { info: rules(s), got: s.me.got ? `<p class="done"><b>✓ Regalo listo</b> ${btn('got', 'Todavía no', 'text')}</p>` : btn('got', 'Ya tengo el regalo', '', 'data-on="1"') + '<p><small>El anfitrión solo ve cuántos van, no quién.</small></p>',
-          notes: btn('outbox', 'Mandarle una pista anónima' + fresh(s.notesOut), 'ghost') + inbox(s), w: f.wishes.length ? `<b>Le gustaría</b><ul>${wishes(f)}</ul>` : '<p>Todavía no ha escrito deseos. Si los agrega, aparecerán aquí.</p>' }];
+          notes: btn('outbox', 'Mandarle una pista anónima' + fresh(s.notesOut), 'ghost') + inbox(s) + bet(s), w: f.wishes.length ? `<b>Le gustaría</b><ul>${wishes(f)}</ul>` : '<p>Todavía no ha escrito deseos. Si los agrega, aparecerán aquí.</p>' }];
     },
     finale(s) {
       const mine = s.finale.pairs.find(p => p[1].id === s.me.id);
-      return [mine ? 'yes' : 'no', mine ? 'red' : 'night', mine ? `${confetti()}<div class="solo"><p>Tu amigo secreto era</p>${gift(mine[0].avatar)}<h2>${esc(mine[0].name)}</h2></div>` : `<div class="solo">${gift(s.me.avatar)}<h2>Mira la pantalla</h2><p>Están por revelar quién te regala.</p></div>`, {}];
+      return [mine ? 'yes' : 'no', mine ? 'red' : 'night', mine ? `${confetti()}<div class="solo"><p>Tu amigo secreto era</p>${gift(mine[0].avatar)}<h2>${esc(mine[0].name)}</h2>${mine[2] ? `<p>${mine[2].id === mine[0].id ? '🎯 <b>¡Lo adivinaste!</b>' : `Tú creías que era ${esc(mine[2].name)}.`}</p>` : ''}</div>` : `<div class="solo">${gift(s.me.avatar)}<h2>Mira la pantalla</h2><p>Están por revelar quién te regala.</p>${s.me.guess ? `<p>Tu apuesta: <b>${esc(s.me.guess.name)}</b></p>` : ''}</div>`, {}];
     },
   };
   const fresh = n => n.unread > 0 ? ` <span class="new">${plural(n.unread, 'nuevo', 'nuevos')}</span>` : '';
   const inbox = s => s.notesIn.list.length ? btn('inbox', 'Quien te regala te escribió' + fresh(s.notesIn), 'ghost') : '';
+  const bet = s => btn('guessing', s.me.guess ? 'Ver o cambiar mi apuesta' : 'Adivina quién te regala', 'ghost');
+  const guess = s => ['apuesta', 'night', `<div class="chat"><h2>¿Quién te regala?</h2><p>Toca a una persona. Nadie verá tu apuesta hasta la revelación, y puedes cambiarla antes.</p><p role="status" data-p="mine"></p><ul class="bets" data-p="bets"></ul>${btn('unguess', 'Volver', 'text')}</div>`,
+    { mine: s.me.guess ? `Tu apuesta: <b>${esc(s.me.guess.name)}</b>` : 'Todavía no has apostado.',
+      bets: s.others.map(p => { const on = !!s.me.guess && s.me.guess.id === p.id; return `<li>${btn('guess', gift(p.avatar) + `<b>${esc(p.name)}</b>`, on ? 'on' : '', `data-id="${esc(p.id)}" aria-pressed="${on}"`)}</li>`; }).join('') }];
   function chat(s, side) {
     const mineOut = side === 'out', n = mineOut ? s.notesOut : s.notesIn, name = esc(s.friend.name);
     const empty = 'Todavía no hay mensajes. Prueba con: «Pista: hoy nos saludamos».';
@@ -215,7 +222,7 @@
         if (s.phase === 'drawing') { drawAt = performance.now() + 5500; u.taps = 0; u.covered = true; u.party = ''; }
         if (s.phase !== 'drawn') u.editing = false;
         if (s.phase !== 'lobby') u.game = null;
-        if (s.phase !== 'drawn') u.chat = null;
+        if (s.phase !== 'drawn') u.chat = u.guessing = null;
         if (host && sound && phase) (SOUND[s.phase] || (['podium', 'drawn'].includes(s.phase) ? SOUND.fanfare : () => {}))();
         phase = s.phase;
       }
@@ -231,7 +238,7 @@
         key = full; last = {};
       }
       if (!host) {
-        const busy = u.editing || u.chat || (s.phase === 'question' && !s.quiz.mine && !s.quiz.picked);
+        const busy = u.editing || u.chat || u.guessing || (s.phase === 'question' && !s.quiz.mine && !s.quiz.picked);
         parts.react = s.stage && !busy ? out.REACTIONS.map((r, i) => btn('react', r, '', `data-e="${i}" aria-label="Mandar ${r} a la pantalla"`)).join('') : '';
         const n = u.chat === 'in' ? s.notesIn : u.chat && s.notesOut;
         if (n && n.unread > 0) setTimeout(() => send('seen', { side: u.chat }));
@@ -289,6 +296,8 @@
       react(b) { b.classList.remove('sent'); void b.offsetWidth; b.classList.add('sent'); send('react', { e: +b.dataset.e }); },
       inbox() { u.chat = 'in'; paint(s); },
       outbox() { u.chat = 'out'; paint(s); },
+      guessing() { u.guessing = true; paint(s); },
+      unguess() { u.guessing = null; paint(s); },
       unchat() { u.chat = null; paint(s); },
       play() { u.game = u.balloons = u.balloons || new out.Balloons(); paint(s); },
       quit() { u.game = null; paint(s); },

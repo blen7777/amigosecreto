@@ -165,3 +165,22 @@ test('datos de la entrega: solo el anfitrión, se validan y alargan la vida de l
   const d = JSON.parse(JSON.stringify(r.d)); ['time', 'place'].forEach(k => delete d[k]); d.players.forEach(p => { delete p.links; delete p.got; });
   const old = new Room(d, hooks).view(t[0]); assert.deepEqual([old.time, old.place, old.me.links, old.me.got], ['', '', [], false]);
 });
+test('apuestas: secretas hasta la revelación y sin pistas de si son correctas', () => {
+  const { r, host, t } = sala(4);
+  r.act(host, 'draw'); clearTimeout(r.timer); r.d.phase = 'drawn';
+  const me = r.byToken(t[0]), giver = r.giverOf(me), wrong = r.d.players.find(p => p !== me && p !== giver);
+  assert(r.act(t[0], 'guess', { id: giver.id }).error); // aún no abre
+  t.forEach(k => r.act(k, 'open'));
+  assert(r.act(t[0], 'guess', { id: me.id }).error && r.act(t[0], 'guess', { id: 'nadie' }).error && r.act(t[0], 'guess').error);
+  const antes = JSON.stringify(t.slice(1).map(k => r.view(k))), jugadores = JSON.stringify(r.view(host).players);
+  assert.deepEqual(r.act(t[0], 'guess', { id: wrong.id }), r.act(t[0], 'guess', { id: giver.id })); // misma respuesta: acierte o no
+  assert.equal(r.view(t[0]).me.guess.id, giver.id); assert.equal(r.view(t[0]).others.length, 3);
+  assert.equal(r.view(host).bets, 1); assert.equal(JSON.stringify(r.view(host).players), jugadores);
+  assert.equal(JSON.stringify(t.slice(1).map(k => r.view(k))), antes);
+  r.act(host, 'finale'); assert(r.act(t[0], 'guess', { id: wrong.id }).error);
+  assert.equal(r.view(host).finale.pairs.length, 0);
+  while (r.act(host, 'reveal').ok);
+  const pairs = r.view(host).finale.pairs, mine = pairs.find(p => p[1].id === me.id);
+  assert.equal(mine[2].id, mine[0].id); assert.equal(pairs.filter(p => p[2]).length, 1);
+  r.act(host, 'reopen'); assert.equal(me.guess, null);
+});

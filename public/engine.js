@@ -148,6 +148,13 @@
           if (this.d.phase !== 'drawn' || !me.opened) return 'Primero abre tu regalo.';
           me.got = !!x.on;
         },
+        /* Apuesta: ¿quién me regala? No se responde si es correcta hasta la revelación. */
+        guess(x, me) {
+          if (this.d.phase !== 'drawn') return 'Las apuestas se cierran al empezar la revelación.';
+          if (!me.opened) return 'Primero abre tu regalo.';
+          if (x.id === me.id || !this.player(x.id)) return 'Elige a otra persona de la sala.';
+          me.guess = x.id;
+        },
         react(x, me) {
           if (!Number.isInteger(x.e) || !REACTIONS[x.e]) return 'Reacción no válida.';
           const now = Date.now();
@@ -294,7 +301,7 @@
       d.phase = 'answer';
     }
 
-    clearNotes(p) { p.thread = []; p.seenIn = p.seenOut = 0; p.muted = p.got = false; }
+    clearNotes(p) { p.thread = []; p.seenIn = p.seenOut = 0; p.muted = p.got = false; p.guess = null; }
     setStage(on) { this.stage = on; this.h.changed(); }
     setOnline(id, on) {
       on ? this.online.add(id) : this.online.delete(id);
@@ -308,6 +315,7 @@
       const d = this.d, host = token === d.hostToken, me = this.byToken(token);
       if (!host && !me) return null;
       const face = id => { const p = this.player(id); return p && { id: p.id, name: p.name, avatar: p.avatar }; };
+      const bet = p => (p.guess && face(p.guess)) || null;
       const ranked = [...d.players].sort((a, b) => b.score - a.score);
       const v = { role: host ? 'host' : 'player', phase: d.phase, pin: d.pin, name: d.name, budget: d.budget, date: d.date, time: d.time || '', place: d.place || '', count: d.players.length };
 
@@ -324,20 +332,21 @@
       if (d.phase === 'answer' || d.phase === 'podium') v.top = ranked.slice(0, 5).map(p => ({ ...face(p.id), score: p.score }));
       if (d.phase === 'finale') {
         const shown = Math.ceil(d.step / 2);
-        v.finale = { step: d.step, total: d.order.length, pairs: d.order.slice(0, shown).map(id => [face(id), face(this.player(id).to)]) };
+        v.finale = { step: d.step, total: d.order.length, pairs: d.order.slice(0, shown).map(id => { const r = this.player(this.player(id).to); return [face(id), face(r.id), bet(r)]; }) }; // [quien regala, quien recibe, a quién apostó quien recibe]
         if (d.step % 2 === 0 && shown < d.order.length) v.finale.now = face(d.order[shown]);
       }
       if (host) {
         v.players = d.players.map(p => ({ ...face(p.id), ready: !!p.fact, opened: p.opened, online: this.online.has(p.id) }));
-        if (d.phase === 'drawn') v.got = d.players.filter(p => p.got).length; // solo el total: nunca quién
+        if (d.phase === 'drawn') { v.got = d.players.filter(p => p.got).length; v.bets = d.players.filter(p => p.guess).length; } // solo totales: nunca quién
         v.claims = this.liveClaims().map(c => ({ ...face(c.player), id: c.id, code: c.code }));
         v.excl = d.excl.map(e => e.map(face));
         if (d.phase === 'lobby') v.possible = d.players.length < 3 || !!pair(d.players.map(p => p.id), d.excl, this.h.rand);
       } else {
         v.stage = this.stage;
-        v.me = { id: me.id, name: me.name, avatar: me.avatar, fact: me.fact, wishes: me.wishes, links: me.links || [], got: !!me.got, score: me.score, rank: ranked.indexOf(me) + 1, opened: me.opened };
+        v.me = { id: me.id, name: me.name, avatar: me.avatar, fact: me.fact, wishes: me.wishes, links: me.links || [], got: !!me.got, guess: bet(me), score: me.score, rank: ranked.indexOf(me) + 1, opened: me.opened };
         if (me.opened && me.to) { const f = this.player(me.to); v.friend = { ...face(f.id), wishes: f.wishes, links: f.links || [] }; }
         if (d.phase === 'drawn' && me.opened) {
+          v.others = d.players.filter(p => p !== me).map(p => face(p.id));
           const chat = (side, seen) => { const list = this.notes(me, side); return { list, unread: list.filter(m => !m.mine).length - (seen || 0) }; };
           v.notesOut = { ...chat('out', me.seenOut), closed: !!this.player(me.to).muted };
           v.notesIn = { ...chat('in', me.seenIn), closed: !!me.muted }; // nunca dice quién escribe

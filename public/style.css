@@ -122,6 +122,10 @@ button.present,.t-night button.present{background:none;box-shadow:none;width:min
 .wishes a{display:block;color:inherit;font-weight:700;min-height:44px;overflow-wrap:anywhere}.wishes a small{display:block;color:#1d56c9;text-decoration:underline}
 .done{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;justify-content:center}
 
+/* apuestas: quién te regala */
+.bets{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.bets button{width:100%;height:100%;padding:8px 4px;background:#fff1;color:#fff;box-shadow:none;border:3px solid transparent;font-size:15px;overflow-wrap:anywhere}
+.bets .gift{width:72%;margin:0 auto 4px}.bets .on{border-color:var(--yellow);background:#fff3}.bets b{display:block}.host .bet{color:var(--yellow);font-weight:700}
+
 .offline{position:fixed;z-index:9;top:0;left:0;right:0;padding:8px 16px;text-align:center;font-weight:700;background:var(--ink);color:#fff}.offline:empty{display:none}
 
 /* inicio */
