@@ -4,6 +4,22 @@
   const REACTIONS = ['🎉', '😂', '😱', '👏', '❤️']; // mismo orden que en app.js
   const clean = (v, max) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 
+  const DAY = 864e5, MAX_LINK = 1500;
+  const dateOf = v => { const t = /^\d{4}-\d\d-\d\d$/.test(v) ? Date.parse(v) : NaN; return t && new Date(t).toISOString().slice(0, 10) === v ? v : ''; };
+  const details = o => ({ budget: clean(o.budget, 30), date: dateOf(o.date), time: /^([01]\d|2[0-3]):[0-5]\d$/.test(o.time) ? o.time : '', place: clean(o.place, 60) });
+  /* La sala dura 90 días, o hasta una semana después de la entrega si es más tarde (máximo 400 días). */
+  const expires = d => d.createdAt + Math.max(90 * DAY, Math.min(400 * DAY, (Date.parse(d.date) || 0) + 7 * DAY - d.createdAt));
+
+  /* Saca una dirección web segura de lo que alguien pegó. Las tiendas suelen copiar «Mira esto https://…». Solo http y https. */
+  function linkOf(v) {
+    const s = String(v ?? '').trim(), found = s.match(/https?:\/\/\S+/i);
+    if (!s || s.length > MAX_LINK || (!found && /\s/.test(s))) return '';
+    try {
+      const u = new URL(found ? found[0] : 'https://' + s);
+      return /^https?:$/.test(u.protocol) && /[^.]\.[^.]/.test(u.hostname) && !u.username && !u.password && u.href.length <= 2 * MAX_LINK ? u.href : '';
+    } catch { return ''; }
+  }
+
   function shuffle(list, rand) {
     const a = [...list];
     for (let i = a.length - 1; i > 0; i--) { const j = rand(i + 1); [a[i], a[j]] = [a[j], a[i]]; }
@@ -52,8 +68,7 @@
     static create(o, pin, hooks) {
       return new Room({
         pin, hostToken: hooks.id(), createdAt: Date.now(), phase: 'lobby',
-        name: clean(o.name, 40) || 'Amigo secreto', budget: clean(o.budget, 30),
-        date: /^\d{4}-\d\d-\d\d$/.test(o.date) ? o.date : '',
+        name: clean(o.name, 40) || 'Amigo secreto', ...details(o),
         players: [], excl: [], quiz: null, order: [], step: 0,
       }, hooks);
     }
@@ -98,17 +113,24 @@
       const isHost = token === this.d.hostToken, me = this.byToken(token);
       const fn = isHost ? this.hostActs[type] : me && this.playerActs[type];
       if (!fn) return { error: 'Acción no permitida.' };
-      const error = fn.call(this, x, me);
-      if (error) return { error };
+      const r = fn.call(this, x, me); // un texto es un error; un objeto, datos para quien pidió la acción
+      if (typeof r === 'string') return { error: r };
       if (type !== 'react') this.h.changed(); // las reacciones no cambian el estado ni se guardan
-      return { ok: true };
+      return { ok: true, ...r };
     }
 
     get playerActs() {
       return {
         profile(x, me) {
           me.fact = clean(x.fact, 120);
-          me.wishes = (Array.isArray(x.wishes) ? x.wishes : []).slice(0, 3).map(w => clean(w, 60)).filter(Boolean);
+          const list = v => (Array.isArray(v) ? v : []).slice(0, 3), links = list(x.links), bad = [];
+          const all = [0, 1, 2].map(i => {
+            const url = linkOf(links[i]);
+            if (!url && clean(links[i], 1)) bad.push(i + 1);
+            return { url, text: clean(list(x.wishes)[i], 60) || (url && new URL(url).hostname.replace(/^www\./, '').slice(0, 60)) };
+          }).filter(w => w.text);
+          me.wishes = all.map(w => w.text); me.links = all.map(w => w.url); // misma posición en las dos listas
+          return { bad };
         },
         answer(x, me) {
           const q = this.d.quiz;
@@ -121,6 +143,10 @@
         open(x, me) {
           if (!['drawn', 'finale'].includes(this.d.phase)) return 'Todavía no hay sorteo.';
           me.opened = true;
+        },
+        got(x, me) {
+          if (this.d.phase !== 'drawn' || !me.opened) return 'Primero abre tu regalo.';
+          me.got = !!x.on;
         },
         react(x, me) {
           if (!Number.isInteger(x.e) || !REACTIONS[x.e]) return 'Reacción no válida.';
@@ -188,6 +214,12 @@
           if (!c) return 'Esa solicitud ya venció. Que la pida de nuevo.';
           this.player(c.player).token = c.token; // el celular anterior queda fuera
           this.claims = this.claims.filter(o => o.player !== c.player);
+        },
+        info(x) {
+          const o = details(x);
+          if (x.date && !o.date) return 'Esa fecha no es válida.';
+          if (o.date && Date.parse(o.date) > Date.now() + 366 * DAY) return 'La entrega debe ser dentro de un año.';
+          Object.assign(this.d, o);
         },
         deny(x) { this.claims = this.claims.filter(o => o.id !== x.id); },
         /* from: pantalla que veía el anfitrión al pulsar. Si ya cambió (reloj vencido, doble clic), no se avanza otra vez. */
@@ -262,7 +294,7 @@
       d.phase = 'answer';
     }
 
-    clearNotes(p) { p.thread = []; p.seenIn = p.seenOut = 0; p.muted = false; }
+    clearNotes(p) { p.thread = []; p.seenIn = p.seenOut = 0; p.muted = p.got = false; }
     setStage(on) { this.stage = on; this.h.changed(); }
     setOnline(id, on) {
       on ? this.online.add(id) : this.online.delete(id);
@@ -277,7 +309,7 @@
       if (!host && !me) return null;
       const face = id => { const p = this.player(id); return p && { id: p.id, name: p.name, avatar: p.avatar }; };
       const ranked = [...d.players].sort((a, b) => b.score - a.score);
-      const v = { role: host ? 'host' : 'player', phase: d.phase, pin: d.pin, name: d.name, budget: d.budget, date: d.date, count: d.players.length };
+      const v = { role: host ? 'host' : 'player', phase: d.phase, pin: d.pin, name: d.name, budget: d.budget, date: d.date, time: d.time || '', place: d.place || '', count: d.players.length };
 
       if (d.phase === 'question' || d.phase === 'answer') {
         const q = d.quiz, r = q.rounds[q.i], done = d.phase === 'answer', mine = me && q.answers[me.id];
@@ -297,13 +329,14 @@
       }
       if (host) {
         v.players = d.players.map(p => ({ ...face(p.id), ready: !!p.fact, opened: p.opened, online: this.online.has(p.id) }));
+        if (d.phase === 'drawn') v.got = d.players.filter(p => p.got).length; // solo el total: nunca quién
         v.claims = this.liveClaims().map(c => ({ ...face(c.player), id: c.id, code: c.code }));
         v.excl = d.excl.map(e => e.map(face));
         if (d.phase === 'lobby') v.possible = d.players.length < 3 || !!pair(d.players.map(p => p.id), d.excl, this.h.rand);
       } else {
         v.stage = this.stage;
-        v.me = { id: me.id, name: me.name, avatar: me.avatar, fact: me.fact, wishes: me.wishes, score: me.score, rank: ranked.indexOf(me) + 1, opened: me.opened };
-        if (me.opened && me.to) { const f = this.player(me.to); v.friend = { ...face(f.id), wishes: f.wishes }; }
+        v.me = { id: me.id, name: me.name, avatar: me.avatar, fact: me.fact, wishes: me.wishes, links: me.links || [], got: !!me.got, score: me.score, rank: ranked.indexOf(me) + 1, opened: me.opened };
+        if (me.opened && me.to) { const f = this.player(me.to); v.friend = { ...face(f.id), wishes: f.wishes, links: f.links || [] }; }
         if (d.phase === 'drawn' && me.opened) {
           const chat = (side, seen) => { const list = this.notes(me, side); return { list, unread: list.filter(m => !m.mine).length - (seen || 0) }; };
           v.notesOut = { ...chat('out', me.seenOut), closed: !!this.player(me.to).muted };
@@ -314,5 +347,5 @@
     }
   }
 
-  Object.assign(out, { Room, pair, AVATARS, REACTIONS });
+  Object.assign(out, { Room, pair, expires, linkOf, AVATARS, REACTIONS });
 })(typeof module !== 'undefined' ? module.exports : (window.AmigoSecreto = {}));

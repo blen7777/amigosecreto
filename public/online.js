@@ -58,14 +58,14 @@
     root.className = 'app';
     root.innerHTML = `<div class="screen t-red home"><main><section class="hero"><h1>Amigo secreto</h1><p>Un sorteo en vivo: tú proyectas la sala, cada quien juega desde su celular.</p><div class="shelf">${[0, 3, 1, 2, 6].map(i => A.gift(i)).join('')}</div></section>
       <section class="doors"><p class="msg" role="status"></p><form class="card" id="go"><label>PIN de la sala<input id="pin" name="pin" inputmode="numeric" autocomplete="off" maxlength="7" class="pinbox"></label><button>Entrar</button></form>
-      <form class="card" id="new"><h2>Crear una sala</h2><label>Nombre del evento<input id="ev" name="name" maxlength="40" placeholder="Intercambio de la oficina"></label><div class="two"><label>Presupuesto<input id="bu" name="budget" maxlength="30" placeholder="Hasta $15"></label><label>Día de entrega<input id="da" name="date" type="date"></label></div><button>Crear sala</button></form>
+      <form class="card" id="new"><h2>Crear una sala</h2><label>Nombre del evento<input id="ev" name="name" maxlength="40" placeholder="Intercambio de la oficina"></label><div class="two"><label>Día de entrega<input id="da" name="date" type="date"></label><label>Hora<input name="time" type="time"></label><label>Lugar<input name="place" maxlength="60" placeholder="Sala de juntas"></label><label>Presupuesto<input id="bu" name="budget" maxlength="30" placeholder="Hasta $15"></label></div><small>Todo esto es opcional y se puede cambiar después.</small><button>Crear sala</button></form>
       ${mine.length ? `<div class="card"><h2>Tus salas</h2>${mine.map((m, i) => `<button type="button" class="ghost" data-i="${i}">${m.host ? 'Anfitrión' : A.esc(m.name || 'Jugador')} · PIN ${A.esc(m.pin)}</button>`).join('')}</div>` : ''}</section></main></div>`;
     const say = t => { root.querySelector('.msg').textContent = t; };
     say(msg);
     root.querySelector('#go').onsubmit = e => { e.preventDefault(); join(e.target.pin.value); };
     root.querySelector('#new').onsubmit = async e => {
       e.preventDefault();
-      const f = e.target.elements, r = await post('create', { name: f.name.value, budget: f.budget.value, date: f.date.value });
+      const f = e.target.elements, r = await post('create', { name: f.name.value, budget: f.budget.value, date: f.date.value, time: f.time.value, place: f.place.value });
       r.error ? say(r.error) : enter({ ...r, host: true });
     };
     root.querySelectorAll('[data-i]').forEach(b => { b.onclick = () => enter(mine[b.dataset.i]); });

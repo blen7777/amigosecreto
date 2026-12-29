@@ -17,12 +17,15 @@ Abre `http://localhost:3000` en la computadora del proyector y crea una sala. El
 
 ## Cómo se juega
 
-1. **Sala.** Cada quien elige personaje y escribe un dato curioso y hasta tres deseos. El anfitrión puede indicar quién no puede tocarle a quién.
+1. **Sala.** Cada quien elige personaje y escribe un dato curioso y hasta tres deseos, con enlace a la tienda si quiere. El anfitrión puede indicar quién no puede tocarle a quién.
    Mientras espera, cada persona puede jugar en su celular un ahorcado con globos.
 2. **¿Quién lo escribió?** (opcional). Hasta 8 rondas de 20 segundos. Acertar rápido da hasta 1000 puntos; quien escribió el dato gana 150 por cada persona que falle.
 3. **Sorteo.** Cuenta regresiva en la pantalla y un regalo por abrir en cada celular, con los deseos de la persona que tocó.
+   Todos ven cuántos días faltan. Cada quien puede marcar «Ya tengo el regalo»; el anfitrión solo ve el total.
    Hasta la revelación, quien regala puede mandar pistas anónimas y quien recibe puede contestar o dejar de recibirlas.
 4. **Gran revelación.** El día de la entrega, el anfitrión vuelve a su sala y muestra las parejas una por una.
+
+El anfitrión puede cambiar el día, la hora, el lugar y el presupuesto en «Datos de la entrega», antes o después del sorteo.
 
 Entre el sorteo y la entrega pueden pasar días. Cada persona vuelve desde el mismo navegador («Tus salas») o con su enlace personal, que puede guardar en WhatsApp. Si cambió de celular y no lo tiene, entra con el PIN, escribe el mismo nombre y pulsa «Ya estaba en esta sala»; el anfitrión compara el código y aprueba.
 
@@ -59,7 +62,7 @@ Cada dirección IP puede crear 10 salas por hora y equivocarse de PIN 30 veces c
 
 - El servidor envía cada pareja solo a la persona que le toca, y solo después de abrir su regalo. La pantalla del anfitrión no la recibe.
 - `data/salas.json` guarda las parejas y las pistas sin cifrar: quien administra el servidor podría leerlo.
-- Las salas se borran solas a los 90 días, o a los 3 días si no tienen jugadores. El anfitrión también puede borrarlas con «Borrar sala».
+- Las salas se borran solas a los 90 días (o una semana después de la entrega, si es más tarde), o a los 3 días si no tienen jugadores. El anfitrión también puede borrarlas con «Borrar sala».
 - Las pistas llegan sin nombre y el anfitrión no las ve. Se borran al anular el sorteo o al jugar otra vez.
 - Al aprobar a alguien que cambió de celular, el anfitrión no recibe su enlace ni ve su pareja. Compara el código en persona: quien entre verá a quién le regala.
 

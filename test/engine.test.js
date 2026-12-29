@@ -1,5 +1,5 @@
 const test = require('node:test'), assert = require('node:assert'), crypto = require('crypto');
-const { Room, pair } = require('../public/engine.js');
+const { Room, pair, expires, linkOf } = require('../public/engine.js');
 const rand = n => crypto.randomInt(n);
 const hooks = { rand, id: () => crypto.randomBytes(16).toString('hex'), changed() {} };
 
@@ -129,4 +129,39 @@ test('una sala guardada antes de las pistas sigue funcionando', () => {
   const d = JSON.parse(JSON.stringify(r.d)); d.players.forEach(p => { ['thread', 'seenIn', 'seenOut', 'muted'].forEach(k => delete p[k]); });
   const v = new Room(d, hooks); t.forEach(k => v.act(k, 'open'));
   assert.equal(v.view(t[0]).notesIn.unread, 0); assert(v.act(t[0], 'note', { text: 'a' }).ok);
+});
+
+test('enlaces: acepta tiendas, limpia el texto pegado y rechaza lo peligroso', () => {
+  assert.equal(linkOf('Mira esto https://www.tienda.com/a?b=1 '), 'https://www.tienda.com/a?b=1');
+  assert.equal(linkOf('tienda.com/x'), 'https://tienda.com/x');
+  for (const v of ['', null, {}, 'javascript:alert(1)', 'data:text/html,x', 'ftp://a.com', 'no es enlace', 'hola', 'https://banco.com@malo.com', 'https://a.com/' + 'x'.repeat(1500)]) assert.equal(linkOf(v), '', String(v).slice(0, 30));
+  const { r, t } = sala(3), me = r.byToken(t[0]);
+  assert.deepEqual(r.act(t[0], 'profile', { fact: 'f', wishes: ['', 'Café', 'Libro'], links: ['', 'nada bueno', 'tienda.com/l'] }), { ok: true, bad: [2] });
+  assert.deepEqual([me.wishes, me.links], [['Café', 'Libro'], ['', 'https://tienda.com/l']]);
+  r.act(t[0], 'profile', { wishes: [], links: ['https://www.tienda.com/x'] }); assert.deepEqual(me.wishes, ['tienda.com']);
+  assert(r.act(t[0], 'profile', { wishes: ['a'] }).ok); assert.deepEqual(me.links, ['']); // celular con la versión anterior
+});
+test('regalo listo: el anfitrión solo ve el total y nadie más se entera', () => {
+  const { r, host, t } = sala(4);
+  r.act(host, 'draw'); clearTimeout(r.timer); r.d.phase = 'drawn';
+  assert(r.act(t[0], 'got', { on: true }).error); // aún no abre
+  t.forEach(k => r.act(k, 'open'));
+  const antes = JSON.stringify(t.slice(1).map(k => r.view(k))), jugadores = JSON.stringify(r.view(host).players);
+  assert(r.act(t[0], 'got', { on: true }).ok);
+  assert.equal(r.view(host).got, 1); assert.equal(r.view(t[0]).me.got, true);
+  assert.equal(JSON.stringify(t.slice(1).map(k => r.view(k))), antes); assert.equal(JSON.stringify(r.view(host).players), jugadores);
+  r.act(t[0], 'got', { on: false }); assert.equal(r.view(host).got, 0);
+  r.act(t[0], 'got', { on: true }); r.act(host, 'reopen'); assert.equal(r.byToken(t[0]).got, false);
+});
+test('datos de la entrega: solo el anfitrión, se validan y alargan la vida de la sala', () => {
+  const { r, host, t } = sala(3), iso = n => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+  assert(r.act(t[0], 'info', { date: iso(5) }).error);
+  assert(r.act(host, 'info', { date: '2027-02-31' }).error && r.act(host, 'info', { date: iso(500) }).error);
+  assert(r.act(host, 'info', { date: iso(200), time: '15:30', place: 'Terraza', budget: '$10' }).ok);
+  const v = r.view(t[0]); assert.deepEqual([v.date, v.time, v.place, v.budget], [iso(200), '15:30', 'Terraza', '$10']);
+  assert(expires(r.d) > Date.now() + 200 * 864e5);
+  r.act(host, 'info', { time: '99:99' }); assert.deepEqual([r.d.date, r.d.time], ['', '']);
+  assert(Math.abs(expires(r.d) - r.d.createdAt - 90 * 864e5) < 1000);
+  const d = JSON.parse(JSON.stringify(r.d)); ['time', 'place'].forEach(k => delete d[k]); d.players.forEach(p => { delete p.links; delete p.got; });
+  const old = new Room(d, hooks).view(t[0]); assert.deepEqual([old.time, old.place, old.me.links, old.me.got], ['', '', [], false]);
 });

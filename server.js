@@ -1,10 +1,10 @@
 /* Servidor sin dependencias: Node 18+. Estado en vivo por SSE, acciones por POST. */
 const http = require('http'), fs = require('fs'), os = require('os'), path = require('path'), crypto = require('crypto');
-const { Room } = require('./public/engine.js');
+const { Room, expires } = require('./public/engine.js');
 
 const PORT = process.env.PORT || 3000;
 const DATA = process.env.DATA_FILE || path.join(__dirname, 'data', 'salas.json');
-const KEEP_DAYS = 90, EMPTY_DAYS = 3, MAX_ROOMS = 2000;
+const EMPTY_DAYS = 3, MAX_ROOMS = 2000;
 const MAX_CREATE = 10, MAX_BAD_PINS = 30; // por dirección IP: salas por hora y PIN equivocados cada 10 minutos
 const rooms = new Map(); // pin -> { room, clients:Set<{res, token, pid}> }
 
@@ -51,7 +51,7 @@ function save(now) {
 }
 if (fs.existsSync(DATA))
   for (const d of JSON.parse(fs.readFileSync(DATA, 'utf8')))
-    if (Date.now() - d.createdAt < KEEP_DAYS * 864e5) add(d.pin, h => new Room(d, h));
+    if (Date.now() < expires(d)) add(d.pin, h => new Room(d, h));
 
 /* ---------- limpieza y límites ---------- */
 const hits = new Map(); // clave -> { n, until }
@@ -70,7 +70,7 @@ function sweep() {
   let removed = false;
   for (const [pin, e] of rooms) {
     const days = (now - e.room.d.createdAt) / 864e5;
-    if (days < KEEP_DAYS && (days < EMPTY_DAYS || e.room.d.players.length || e.clients.size)) continue;
+    if (now < expires(e.room.d) && (days < EMPTY_DAYS || e.room.d.players.length || e.clients.size)) continue;
     drop(pin); removed = true;
   }
   if (removed) save();

@@ -49,7 +49,21 @@
   const btn = (act, label, cls = '', attrs = '') => `<button type="button" data-do="${act}" class="${cls}" ${attrs}>${label}</button>`;
   const wa = (text, label) => `<a class="wa" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(text)}">${label}</a>`;
   const keep = (s, u) => u.self ? wa(`Mi enlace personal para volver a «${s.name}». No lo compartas: ${u.self}`, 'Guardar mi enlace en WhatsApp') + btn('link', 'Copiar mi enlace para volver', 'text') : '';
-  const rules = s => [s.budget && `Presupuesto: ${esc(s.budget)}`, s.date && `Entrega: ${esc(day(s.date))}`].filter(Boolean).join(' · ');
+  /* Días de calendario que faltan, según el reloj de quien mira. */
+  function left(iso) {
+    if (!iso) return '';
+    const [y, m, d] = iso.split('-').map(Number), n = new Date(), days = Math.round((new Date(y, m - 1, d) - new Date(n.getFullYear(), n.getMonth(), n.getDate())) / 864e5);
+    return days < 0 ? '' : days === 0 ? '¡La entrega es hoy!' : days === 1 ? '¡La entrega es mañana!' : `Faltan ${days} días`;
+  }
+  const hour = t => new Date(2000, 0, 1, ...t.split(':').map(Number)).toLocaleTimeString('es', { hour: 'numeric', minute: '2-digit', hour12: true });
+  const when = s => [s.date && day(s.date), s.time && hour(s.time)].filter(Boolean).join(', ');
+  const rules = s => (left(s.date) ? `<b class="left">${left(s.date)}</b>` : '')
+    + [when(s) && `Entrega: ${esc(when(s))}`, s.place && `Lugar: ${esc(s.place)}`, s.budget && `Presupuesto: ${esc(s.budget)}`].filter(Boolean).map(t => `<span>${t}</span>`).join('');
+  const event = s => `<details class="excl"><summary>Datos de la entrega</summary><form data-form="info"><label>Día<input type="date" name="date" value="${esc(s.date)}"></label><label>Hora<input type="time" name="time" value="${esc(s.time)}"></label><label>Lugar<input name="place" maxlength="60" value="${esc(s.place)}"></label><label>Presupuesto<input name="budget" maxlength="30" value="${esc(s.budget)}"></label><button>Guardar</button></form></details>`;
+  const wishes = f => f.wishes.map((w, i) => {
+    const url = /^https?:\/\//.test(f.links[i] || '') && f.links[i], site = url && new URL(url).hostname.replace(/^www\./, '');
+    return `<li>${url ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(w)}<small>Ver en ${esc(site)} ↗</small></a>` : esc(w)}</li>`;
+  }).join('');
   function day(iso) {
     const [y, m, d] = iso.split('-').map(Number);
     return new Date(y, m - 1, d).toLocaleDateString('es', { weekday: 'long', day: 'numeric', month: 'long' });
@@ -76,11 +90,13 @@
       const url = conn.joinUrl || '', pick = `<option value="">Persona…</option>` + s.players.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');
       const facts = s.players.filter(p => p.ready).length;
       const why = s.count < 3 ? 'Faltan personas: se necesitan al menos 3.' : !s.possible ? 'Con esas restricciones no hay sorteo posible. Quita alguna.' : `${plural(facts, 'persona ya escribió', 'personas ya escribieron')} su dato curioso.`;
-      return ['', 'red', `<section class="invite"><div><p>Entra en <b>${esc(url.replace(/^https?:\/\//, '').replace(/\/\?.*$/, '') || 'la dirección del juego')}</b> con este PIN</p><strong class="pin">${s.pin.slice(0, 3)} ${s.pin.slice(3)}</strong><p>${rules(s)}</p>${url ? wa(`Te invito a «${s.name}» 🎁\nEntra aquí: ${url}\nPIN: ${s.pin}`, 'Invitar por WhatsApp') : ''}</div><div class="qr">${qr(url)}</div></section>
+      return ['', 'red', `<section class="invite"><div><p>Entra en <b>${esc(url.replace(/^https?:\/\//, '').replace(/\/\?.*$/, '') || 'la dirección del juego')}</b> con este PIN</p><strong class="pin">${s.pin.slice(0, 3)} ${s.pin.slice(3)}</strong><p class="info" data-p="info"></p><div data-p="wa"></div></div><div class="qr">${qr(url)}</div></section>
         <section class="floor"><ul class="crowd" data-p="crowd"></ul></section>
         <footer class="bar-end"><p data-p="why" role="status"></p><div class="acts" data-p="acts"></div>
-        <details class="excl"><summary data-p="exn"></summary><p>Dos personas de esta lista nunca se tocarán entre sí: parejas, hermanos, jefe y asistente.</p><form data-form="exclude"><label>Primera<select name="a" data-p="pa"></select></label><label>Segunda<select name="b" data-p="pb"></select></label><button>Agregar</button></form><ul class="chips" data-p="chips"></ul></details></footer>`,
+        <details class="excl"><summary data-p="exn"></summary><p>Dos personas de esta lista nunca se tocarán entre sí: parejas, hermanos, jefe y asistente.</p><form data-form="exclude"><label>Primera<select name="a" data-p="pa"></select></label><label>Segunda<select name="b" data-p="pb"></select></label><button>Agregar</button></form><ul class="chips" data-p="chips"></ul></details>${event(s)}</footer>`,
       {
+        info: rules(s),
+        wa: url ? wa(`Te invito a «${s.name}» 🎁\nEntra aquí: ${url}\nPIN: ${s.pin}${when(s) ? `\nEntrega: ${when(s)}` : ''}${s.place ? `\nLugar: ${s.place}` : ''}`, 'Invitar por WhatsApp') : '',
         crowd: s.players.map(p => person(p, `<small>${p.online ? (p.ready ? 'Listo' : 'Escribiendo…') : 'Sin conexión'}</small>${btn('kick', '×', 'kick', `data-id="${esc(p.id)}" data-sure="¿Quitar?" aria-label="Quitar a ${esc(p.name)}"`)}`, (u.seen.has(p.id) ? '' : 'pop ') + (p.online ? '' : 'off'))).join('') || '<li class="empty">Esperando a la primera persona…</li>',
         why: why,
         acts: btn('quiz', 'Jugar «¿Quién lo escribió?»', 'ghost', s.count < 3 || !facts ? 'disabled' : '') + btn('draw', 'Sortear ahora', '', s.count < 3 || !s.possible ? 'disabled' : ''),
@@ -98,9 +114,9 @@
     drawing: s => ['', 'night', `<div class="ring">${s.players.slice(0, 16).map((p, i, a) => `<span style="--a:${360 / a.length * i}deg">${gift(p.avatar)}</span>`).join('')}<strong data-count>5</strong></div><p class="mid">Mezclando los nombres…</p>`, {}],
     drawn(s) {
       const n = s.players.filter(p => p.opened).length;
-      return ['', 'red', `${confetti()}<h2>Mira tu celular</h2><p class="mid">Tu amigo secreto está ahí. No lo digas en voz alta.</p><ul class="crowd wide" data-p="crowd"></ul>
-        <footer class="bar-end"><p data-p="n" role="status"></p><div class="acts">${btn('reopen', 'Anular el sorteo', 'ghost', 'data-sure="¿Anular? Se borran las parejas"')}${btn('finale', 'Gran revelación', '', 'data-sure="¿Ya es el día? Se verán las parejas"')}</div></footer>`,
-      { crowd: s.players.map(p => `<li class="person">${gift(p.avatar, p.opened)}<b>${esc(p.name)}</b><small>${p.opened ? 'Ya lo abrió' : p.online ? 'Sin abrir' : 'Sin conexión'}</small></li>`).join(''), n: `${n} de ${s.count} ya abrieron su regalo` }];
+      return ['', 'red', `${confetti()}<h2>Mira tu celular</h2><p class="mid">Tu amigo secreto está ahí. No lo digas en voz alta.</p><p class="mid info" data-p="info"></p><ul class="crowd wide" data-p="crowd"></ul>
+        <footer class="bar-end"><p data-p="n" role="status"></p><div class="acts">${btn('reopen', 'Anular el sorteo', 'ghost', 'data-sure="¿Anular? Se borran las parejas"')}${btn('finale', 'Gran revelación', '', 'data-sure="¿Ya es el día? Se verán las parejas"')}</div>${event(s)}</footer>`,
+      { info: rules(s), crowd: s.players.map(p => `<li class="person">${gift(p.avatar, p.opened)}<b>${esc(p.name)}</b><small>${p.opened ? 'Ya lo abrió' : p.online ? 'Sin abrir' : 'Sin conexión'}</small></li>`).join(''), n: `Ya vieron a quién le regalan: ${n} de ${s.count}<br>${s.got === s.count ? '¡Todos los regalos están listos!' : `Regalos listos: ${s.got} de ${s.count}`}` }];
     },
     finale(s) {
       const f = s.finale, last = f.pairs[f.pairs.length - 1], end = f.step === f.total * 2;
@@ -130,10 +146,11 @@
     drawn(s, u) {
       if (u.chat && s.me.opened && s.friend) return chat(s, u.chat);
       if (!s.me.opened || !s.friend) return ['shut', 'night', `<div class="solo"><h2>¿A quién le regalas?</h2>${btn('tap', gift(1), 'present', 'aria-label="Abrir el regalo"')}<p data-tap>Que nadie más vea tu pantalla. Tócalo 3 veces.</p></div>`, {}];
-      if (u.covered) return ['cover', 'night', `<div class="solo">${gift(1)}<h2>Tu amigo secreto está guardado</h2>${btn('peek', 'Ver quién es')}<div data-p="in"></div></div>`, { in: inbox(s) }];
+      if (u.covered) return ['cover', 'night', `<div class="solo">${gift(1)}<h2>Tu amigo secreto está guardado</h2>${btn('peek', 'Ver quién es')}<div data-p="in"></div><p class="info" data-p="info"></p></div>`, { in: inbox(s), info: rules(s) }];
       const f = s.friend;
-      return ['open' + u.party, 'red', `${u.party ? confetti() : ''}<div class="solo friend"><p>Le regalas a</p>${gift(f.avatar)}<h2>${esc(f.name)}</h2><div class="wishes" data-p="w"></div><div class="acts" data-p="notes"></div><p>${rules(s)}</p><div class="acts">${btn('hide', 'Ocultar', 'ghost')}${btn('edit', 'Editar mis deseos', 'ghost')}</div>${keep(s, u)}</div>`,
-        { notes: btn('outbox', 'Mandarle una pista anónima' + fresh(s.notesOut)) + inbox(s), w: f.wishes.length ? `<b>Le gustaría</b><ul>${f.wishes.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : '<p>Todavía no ha escrito deseos. Si los agrega, aparecerán aquí.</p>' }];
+      return ['open' + u.party, 'red', `${u.party ? confetti() : ''}<div class="solo friend"><p>Le regalas a</p>${gift(f.avatar)}<h2>${esc(f.name)}</h2><div class="wishes" data-p="w"></div><div data-p="got"></div><div class="acts" data-p="notes"></div><p class="info" data-p="info"></p><div class="acts">${btn('hide', 'Ocultar', 'ghost')}${btn('edit', 'Editar mis deseos', 'ghost')}</div>${keep(s, u)}</div>`,
+        { info: rules(s), got: s.me.got ? `<p class="done"><b>✓ Regalo listo</b> ${btn('got', 'Todavía no', 'text')}</p>` : btn('got', 'Ya tengo el regalo', '', 'data-on="1"') + '<p><small>El anfitrión solo ve cuántos van, no quién.</small></p>',
+          notes: btn('outbox', 'Mandarle una pista anónima' + fresh(s.notesOut), 'ghost') + inbox(s), w: f.wishes.length ? `<b>Le gustaría</b><ul>${wishes(f)}</ul>` : '<p>Todavía no ha escrito deseos. Si los agrega, aparecerán aquí.</p>' }];
     },
     finale(s) {
       const mine = s.finale.pairs.find(p => p[1].id === s.me.id);
@@ -161,10 +178,10 @@
   }
   function profile(s, intro, u) {
     const locked = s.phase !== 'lobby';
-    return ['form', 'red', `<div class="me">${gift(s.me.avatar)}<div><h2>${esc(s.me.name)}</h2><p>${intro}</p></div></div>
+    return ['form', 'red', `<div class="me">${gift(s.me.avatar)}<div><h2>${esc(s.me.name)}</h2><p>${intro}</p></div></div><p class="info" data-p="info"></p>
       <form data-form="profile" class="card"><label ${locked ? 'hidden' : ''}>Un dato curioso sobre ti<textarea name="fact" rows="2" maxlength="120" placeholder="Una vez gané un concurso de comer pupusas">${esc(s.me.fact)}</textarea><small>Saldrá en la pantalla sin tu nombre, para que adivinen.</small></label>
-      <fieldset><legend>Qué te gustaría recibir</legend>${[0, 1, 2].map(i => `<input name="wish" maxlength="60" aria-label="Deseo ${i + 1}" placeholder="${['Café de especialidad', 'Una novela de misterio', 'Calcetines divertidos'][i]}" value="${esc(s.me.wishes[i])}">`).join('')}<small>Solo lo verá quien te saque en el sorteo.</small></fieldset>
-      <button>Guardar</button><p role="status" class="msg" data-saved></p></form>${locked ? '' : btn('play', 'Jugar mientras espero')}${keep(s, u)}`, {}];
+      <fieldset><legend>Qué te gustaría recibir</legend>${[0, 1, 2].map(i => `<div class="wish"><input name="wish" maxlength="60" aria-label="Deseo ${i + 1}" placeholder="${['Café de especialidad', 'Una novela de misterio', 'Calcetines divertidos'][i]}" value="${esc(s.me.wishes[i])}"><input name="link" inputmode="url" autocomplete="off" maxlength="1500" aria-label="Enlace del deseo ${i + 1}" placeholder="Enlace (opcional)" value="${esc(s.me.links[i])}"></div>`).join('')}<small>Puedes pegar el enlace de una tienda. Solo lo verá quien te saque en el sorteo.</small></fieldset>
+      <button>Guardar</button><p role="status" class="msg" data-saved></p></form>${locked ? '' : btn('play', 'Jugar mientras espero')}${keep(s, u)}`, { info: rules(s) }];
   }
 
   /* ---------- montaje ---------- */
@@ -182,7 +199,7 @@
     };
     const send = async (type, data) => { const r = await conn.send(type, data); if (r.error) say(r.error); return r; };
 
-    const values = f => ({ fact: f.fact.value, wishes: [...f.querySelectorAll('[name=wish]')].map(i => i.value) });
+    const values = f => ({ fact: f.fact.value, wishes: [...f.querySelectorAll('[name=wish]')].map(i => i.value), links: [...f.querySelectorAll('[name=link]')].map(i => i.value) });
     // Antes de quitar el formulario de la pantalla, guarda lo que la persona no alcanzó a guardar.
     function rescue() {
       const f = dirty && root.querySelector('[data-form=profile]');
@@ -238,7 +255,10 @@
       i.style.left = 4 + Math.random() * 86 + '%'; i.style.setProperty('--tilt', Math.random() * 30 - 15 + 'deg');
       floats.append(i); setTimeout(() => i.remove(), 3500);
     }
+    let today = new Date().toDateString();
     function tick() {
+      const now = new Date().toDateString();
+      if (now !== today) { today = now; if (s && !s.quiz) return paint(s); } // a medianoche cambia la cuenta regresiva
       root.querySelectorAll('[data-clock]').forEach(e => { e.textContent = Math.max(0, Math.ceil((endAt - performance.now()) / 1000)); });
       const c = root.querySelector('[data-count]');
       if (c) c.textContent = Math.max(1, Math.ceil((drawAt - performance.now()) / 1100));
@@ -265,6 +285,7 @@
       hide() { u.covered = true; paint(s); },
       edit() { u.editing = true; paint(s); },
       exit() { const why = conn.exit(); if (why) say(why); },
+      got(b) { send('got', { on: !!b.dataset.on }); },
       react(b) { b.classList.remove('sent'); void b.offsetWidth; b.classList.add('sent'); send('react', { e: +b.dataset.e }); },
       inbox() { u.chat = 'in'; paint(s); },
       outbox() { u.chat = 'out'; paint(s); },
@@ -298,6 +319,11 @@
       const f = e.target; if (!f.dataset.form) return;
       e.preventDefault();
       if (f.dataset.form === 'exclude') { const r = await send('exclude', { a: f.a.value, b: f.b.value }); if (!r.error) f.reset(); return; }
+      if (f.dataset.form === 'info') {
+        const r = await send('info', { date: f.date.value, time: f.time.value, place: f.place.value, budget: f.budget.value });
+        if (!r.error) { f.parentElement.open = false; say('Guardado. Todos ven ya los datos nuevos.'); }
+        return;
+      }
       if (f.dataset.form === 'note') {
         const b = f.querySelector('button'); b.disabled = true;
         const r = await send('note', { side: f.dataset.side, text: f.text.value });
@@ -306,7 +332,7 @@
       }
       dirty = false;
       const r = await send('profile', values(f)); if (r.error) dirty = true;
-      const m = f.querySelector('[data-saved]'); if (!r.error && m) m.textContent = 'Guardado. Puedes cambiarlo cuando quieras.';
+      const m = f.querySelector('[data-saved]'); if (!r.error && m) m.textContent = r.bad && r.bad.length ? `Guardado, menos el enlace ${r.bad.join(' y el ')}: no es una dirección válida. Cópialo completo desde la tienda.` : 'Guardado. Puedes cambiarlo cuando quieras.';
     };
     const onInput = e => {
       const f = e.target.closest('[data-form=profile]'); if (!f) return;
