@@ -184,3 +184,10 @@ test('apuestas: secretas hasta la revelación y sin pistas de si son correctas',
   assert.equal(mine[2].id, mine[0].id); assert.equal(pairs.filter(p => p[2]).length, 1);
   r.act(host, 'reopen'); assert.equal(me.guess, null);
 });
+test('entrada cerrada: nadie nuevo entra, pero se puede volver y seguir jugando', () => {
+  const { r, host, t } = sala(3);
+  assert(r.act(t[0], 'lock', { on: true }).error); assert(r.act(host, 'lock', { on: true }).ok);
+  assert(r.join({ name: 'Extraño' }).error.includes('cerró')); assert.equal(r.d.players.length, 3);
+  assert(r.join({ name: 'P0' }).known); assert(r.recover({ name: 'P0' }).token); assert.equal(r.view(host).closed, true);
+  r.act(host, 'lock', { on: false }); assert(r.join({ name: 'Leo' }).token);
+});

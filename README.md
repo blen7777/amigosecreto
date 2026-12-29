@@ -42,6 +42,8 @@ Sirve cualquier hosting que ejecute Node o Docker, con **una sola instancia** (l
 | `DATA_FILE` | Dónde se guardan las salas: la base queda en la misma ruta, con extensión `.db` | `data/salas.json` |
 | `PUBLIC_URL` | Dirección del QR si el anfitrión entra por `localhost` | IP de la red local |
 | `TRUST_PROXY` | Ponla en `1` si hay un proxy delante (casi todos los hostings), o en el nombre de la cabecera que trae la IP del visitante (`x-real-ip` en Railway); sin ella, los límites cuentan a todos como una sola persona | desactivada |
+| `ADMIN_KEY` | Activa el panel de uso en `/panel.html`. Mínimo 16 caracteres; trátala como una contraseña | desactivado |
+| `MAX_ROOMS` | Tope de salas guardadas | `20000` |
 
 ```bash
 docker build -t amigo-secreto .
@@ -50,7 +52,7 @@ docker run -p 3000:3000 -v amigo:/data -e PUBLIC_URL=http://192.168.1.50:3000 am
 
 Cambia `192.168.1.50` por la IP de tu computadora, o por tu dominio. Sin `PUBLIC_URL`, el QR puede llevar la IP interna del contenedor y los celulares no cargarían.
 
-Cada dirección IP puede crear 10 salas por hora y equivocarse de PIN 30 veces cada 10 minutos. No actives `TRUST_PROXY` sin un proxy delante: permitiría saltarse esos límites.
+Cada dirección IP puede crear 15 salas cada 5 horas, sumar 300 ingresos por hora, equivocarse de PIN 30 veces cada 10 minutos y tener 500 pantallas abiertas. En total caben 20 000 salas y 9 000 pantallas a la vez. No actives `TRUST_PROXY` sin un proxy delante: permitiría saltarse esos límites.
 
 ### Railway
 
@@ -58,6 +60,8 @@ Cada dirección IP puede crear 10 salas por hora y equivocarse de PIN 30 veces c
 2. Agrega un volumen con la ruta `/data`. Sin él, las salas se pierden en cada despliegue.
 3. Copia el contenido de `.env.example` en las variables del servicio.
 4. Genera un dominio público con el puerto `3000` y deja una sola réplica.
+
+El anfitrión puede cerrar la entrada desde la sala de espera: nadie nuevo entra, aunque tenga el PIN.
 
 ## Copias de seguridad
 

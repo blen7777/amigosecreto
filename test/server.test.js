@@ -6,6 +6,7 @@ const sala = (pin, dias, players) => ({ pin, hostToken: 'h' + pin, createdAt: Da
 const ana = { id: 'a', token: 'ta', name: 'Ana', avatar: 0, fact: '', wishes: [], score: 0, opened: false, to: null };
 const DB = DATA_FILE.replace('.json', '.db');
 const disk = f => ['', '-wal'].map(x => { try { return fs.readFileSync(f + x, 'latin1'); } catch { return ''; } }).join('');
+const CLAVE = 'clave-de-prueba-123';
 let proc;
 const boot = async env => {
   const p = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], { env: { ...process.env, ...env } });
@@ -15,7 +16,7 @@ const boot = async env => {
 
 test.before(async () => {
   fs.writeFileSync(DATA_FILE, JSON.stringify([sala('111111', 5, []), sala('222222', 5, [ana]), sala('333333', 91, [ana])]));
-  proc = await boot({ PORT, DATA_FILE, PUBLIC_URL: 'https://ejemplo.com/', TRUST_PROXY: '1' });
+  proc = await boot({ PORT, DATA_FILE, PUBLIC_URL: 'https://ejemplo.com/', TRUST_PROXY: '1', ADMIN_KEY: CLAVE });
 });
 test.after(async () => { const end = new Promise(ok => proc.once('exit', ok)); proc.kill(); await end; fs.rmSync(dir, { recursive: true, force: true }); });
 
@@ -36,7 +37,7 @@ test('se borran las salas viejas y las vacías, no las que tienen gente', async 
   assert.equal((await post('join', { pin: '222222', name: 'B' }, '9.0.0.1')).code, 200);
 });
 test('límite de salas por IP, aunque falsifique la cabecera', async () => {
-  for (let i = 0; i < 10; i++) assert.equal((await post('create', {}, `${i}.1.1.1, 9.0.0.2`)).code, 200);
+  for (let i = 0; i < 15; i++) assert.equal((await post('create', {}, `${i}.1.1.1, 9.0.0.2`)).code, 200);
   assert.equal((await post('create', {}, '77.1.1.1, 9.0.0.2')).code, 429);
   assert.equal((await post('create', {}, '9.0.0.3')).code, 200);
 });
@@ -50,7 +51,7 @@ test('TRUST_PROXY acepta otra cabecera (x-real-ip en Railway)', async () => {
   const p = await boot({ PORT: PORT + 1, DATA_FILE: path.join(dir, 'otra.json'), PUBLIC_URL: '', TRUST_PROXY: 'X-Real-IP' });
   try {
     const crear = async (real, xff) => (await fetch(`http://127.0.0.1:${PORT + 1}/api/create`, { method: 'POST', headers: { 'X-Real-IP': real, 'X-Forwarded-For': xff }, body: '{}' })).status;
-    for (let i = 0; i < 10; i++) assert.equal(await crear('9.0.0.1', '1.1.1.' + i), 200);
+    for (let i = 0; i < 15; i++) assert.equal(await crear('9.0.0.1', '1.1.1.' + i), 200);
     assert.equal(await crear('9.0.0.1', '1.1.1.99'), 429);
     assert.equal(await crear('9.0.0.2', '1.1.1.99'), 200);
   } finally { const end = new Promise(ok => p.once('exit', ok)); p.kill(); await end; }
@@ -100,3 +101,24 @@ test('si el proceso muere de golpe no se pierde lo guardado', async () => {
   p = await boot(env); assert.equal((await call('join', { pin: s.pin, name: 'Eva' })).known, true);
   end = new Promise(ok => p.once('exit', ok)); p.kill(); await end;
 });
+test('panel: solo con la clave, solo totales y con límite de intentos', async () => {
+  const ok = await post('stats', { key: CLAVE }, '9.0.0.30');
+  assert(ok.code === 200 && ok.rooms > 0 && ok.people > 0 && ok.blocked > 0 && !JSON.stringify(ok).includes('Ana'));
+  for (let i = 0; i < 10; i++) assert.equal((await post('stats', { key: ['mala', null, '', {}][i % 4] }, '9.0.0.31')).code, 403);
+  assert.equal((await post('stats', { key: CLAVE }, '9.0.0.31')).code, 429);
+  const p = await boot({ PORT: PORT + 4, DATA_FILE: path.join(dir, 'panel.json'), ADMIN_KEY: 'corta' });
+  try { assert.equal((await fetch(`http://127.0.0.1:${PORT + 4}/api/stats`, { method: 'POST', body: '{"key":"corta"}' })).status, 404); } finally { const end = new Promise(ok => p.once('exit', ok)); p.kill(); await end; }
+});
+test('frenos: acciones por persona y pantallas abiertas por persona', async () => {
+  const s = await post('create', {}, '9.0.0.40'), a = await post('join', { pin: s.pin, name: 'A' }, '9.0.0.40'), b = await post('join', { pin: s.pin, name: 'B' }, '9.0.0.40');
+  const codes = await Promise.all(Array.from({ length: 70 }, () => post('act', { pin: s.pin, token: a.token, type: 'mute' }, '9.0.0.40').then(r => r.code)));
+  assert.equal(codes.filter(c => c === 200).length, 60); assert.equal(codes.filter(c => c === 429).length, 10);
+  assert.equal((await post('act', { pin: s.pin, token: b.token, type: 'mute' }, '9.0.0.40')).code, 200);
+  const cs = [], live = async () => { const c = new AbortController(); cs.push(c); return (await fetch(`${HOST}/api/live?pin=${s.pin}&token=${b.token}`, { signal: c.signal })).status; };
+  for (let i = 0; i < 6; i++) assert.equal(await live(), 200);
+  assert.equal(await live(), 429);
+  cs.forEach(c => c.abort()); await new Promise(ok => setTimeout(ok, 200));
+  assert.equal(await live(), 200); cs.at(-1).abort();
+  await new Promise(ok => setTimeout(ok, 200)); assert.equal((await post('stats', { key: CLAVE }, '9.0.0.41')).screens, 0);
+});
+test('las páginas de privacidad y panel cargan', async () => { for (const p of ['/privacidad.html', '/panel.html', '/panel.js']) assert.equal(await raw(p), 200); });

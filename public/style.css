@@ -126,6 +126,11 @@ button.present,.t-night button.present{background:none;box-shadow:none;width:min
 .bets{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.bets button{width:100%;height:100%;padding:8px 4px;background:#fff1;color:#fff;box-shadow:none;border:3px solid transparent;font-size:15px;overflow-wrap:anywhere}
 .bets .gift{width:72%;margin:0 auto 4px}.bets .on{border-color:var(--yellow);background:#fff3}.bets b{display:block}.host .bet{color:var(--yellow);font-weight:700}
 
+/* páginas de texto y panel */
+.legal a,.card small a{color:inherit}.legal{text-align:center}
+.doc main{max-width:760px;width:100%;margin:auto;padding-block:24px;gap:18px}.doc h1{font-size:clamp(38px,7cqi,64px)}.doc h2{font-size:24px}.doc .card ul{list-style:disc;padding-left:20px;display:grid;gap:6px}.doc>main>p a{color:#fff}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}.stats div{background:var(--paper);color:var(--ink);border-radius:14px;padding:14px 16px}.stats dt{font-size:15px}.stats dd{margin:0;font:400 34px/1.1 "Lilita One",Figtree,sans-serif}.stats small{display:block}
+
 .offline{position:fixed;z-index:9;top:0;left:0;right:0;padding:8px 16px;text-align:center;font-weight:700;background:var(--ink);color:#fff}.offline:empty{display:none}
 
 /* inicio */

@@ -114,5 +114,5 @@ module.exports = function createStore(json, get) {
       if (time(OLD) && now - time(OLD) > 7 * DAY) await fs.promises.unlink(OLD);
     } catch (e) { console.error('No se pudo hacer la copia:', e.message); } finally { copying = false; }
   }
-  return { load, save, erase, copy, close() { try { flush(); } finally { db.close(); } } };
+  return { load, save, erase, copy, lastCopy: () => time(path.join(COPIES, copies()[0] || '-')), close() { try { flush(); } finally { db.close(); } } };
 };

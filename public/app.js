@@ -98,8 +98,8 @@
         info: rules(s),
         wa: url ? wa(`Te invito a «${s.name}» 🎁\nEntra aquí: ${url}\nPIN: ${s.pin}${when(s) ? `\nEntrega: ${when(s)}` : ''}${s.place ? `\nLugar: ${s.place}` : ''}`, 'Invitar por WhatsApp') : '',
         crowd: s.players.map(p => person(p, `<small>${p.online ? (p.ready ? 'Listo' : 'Escribiendo…') : 'Sin conexión'}</small>${btn('kick', '×', 'kick', `data-id="${esc(p.id)}" data-sure="¿Quitar?" aria-label="Quitar a ${esc(p.name)}"`)}`, (u.seen.has(p.id) ? '' : 'pop ') + (p.online ? '' : 'off'))).join('') || '<li class="empty">Esperando a la primera persona…</li>',
-        why: why,
-        acts: btn('quiz', 'Jugar «¿Quién lo escribió?»', 'ghost', s.count < 3 || !facts ? 'disabled' : '') + btn('draw', 'Sortear ahora', '', s.count < 3 || !s.possible ? 'disabled' : ''),
+        why: (s.closed ? '<b>🔒 Entrada cerrada: nadie más puede entrar.</b><br>' : '') + why,
+        acts: (s.count || s.closed ? btn('lock', s.closed ? 'Abrir la entrada' : 'Cerrar la entrada', 'text', s.closed ? '' : 'data-on="1"') : '') + btn('quiz', 'Jugar «¿Quién lo escribió?»', 'ghost', s.count < 3 || !facts ? 'disabled' : '') + btn('draw', 'Sortear ahora', '', s.count < 3 || !s.possible ? 'disabled' : ''),
         exn: `Quién no puede tocarle a quién (${s.excl.length})`, pa: pick, pb: pick,
         chips: s.excl.map(([a, b]) => `<li>${esc(a.name)} y ${esc(b.name)} ${btn('include', '×', 'kick', `data-a="${esc(a.id)}" data-b="${esc(b.id)}" aria-label="Quitar restricción"`)}</li>`).join(''),
       }];
@@ -292,6 +292,7 @@
       hide() { u.covered = true; paint(s); },
       edit() { u.editing = true; paint(s); },
       exit() { const why = conn.exit(); if (why) say(why); },
+      lock(b) { send('lock', { on: !!b.dataset.on }); },
       got(b) { send('got', { on: !!b.dataset.on }); },
       react(b) { b.classList.remove('sent'); void b.offsetWidth; b.classList.add('sent'); send('react', { e: +b.dataset.e }); },
       inbox() { u.chat = 'in'; paint(s); },
@@ -360,7 +361,7 @@
       <label ${askPin ? '' : 'hidden'}>PIN de la sala<input name="pin" inputmode="numeric" autocomplete="off" maxlength="7" value="${esc(pin)}" class="pinbox"></label>
       <label>Tu nombre<input name="name" maxlength="18" autocomplete="given-name"></label>
       <fieldset class="faces"><legend>Tu personaje</legend>${SKIN.map((_, i) => `<label><input type="radio" name="avatar" value="${i}" ${i === pick ? 'checked' : ''} aria-label="Personaje ${i + 1}">${gift(i)}</label>`).join('')}</fieldset>
-      <button>Entrar</button><p class="msg" role="alert"></p>${onRecover ? '<button type="button" class="text" data-recover>Ya estaba en esta sala</button><small>Si cambiaste de celular, escribe el mismo nombre de antes y pulsa aquí arriba.</small>' : ''}</form></main></div>`;
+      <button>Entrar</button><p class="msg" role="alert"></p>${onRecover ? '<button type="button" class="text" data-recover>Ya estaba en esta sala</button><small>Si cambiaste de celular, escribe el mismo nombre de antes y pulsa aquí arriba.</small>' : ''}<small><a href="/privacidad.html" target="_blank">Qué se guarda y quién lo ve</a></small></form></main></div>`;
     const back = root.querySelector('[data-recover]');
     if (back) back.onclick = async () => {
       const f = back.form; back.disabled = true;

@@ -83,6 +83,7 @@
       const known = !!this.named(name);
       if (['drawing', 'drawn', 'finale'].includes(d.phase)) return { known, error: known ? 'Ese nombre ya está en la sala.' : 'El sorteo ya se hizo. Pide al anfitrión que reabra la sala.' };
       if (!name) return { error: 'Escribe tu nombre.' };
+      if (d.closed) return { known, error: known ? 'Ese nombre ya está en la sala.' : 'El anfitrión cerró la entrada. Pídele que la abra.' };
       if (d.players.length >= MAX_PLAYERS) return { error: `La sala está llena (${MAX_PLAYERS} personas).` };
       if (known) return { known, error: 'Ese nombre ya está en la sala. Si no eres tú, agrega tu apellido.' };
       const p = { id: this.h.id().slice(0, 8), token: this.h.id(), name, avatar: Math.abs(o.avatar | 0) % AVATARS, fact: '', wishes: [], score: 0, opened: false, to: null };
@@ -194,6 +195,7 @@
           d.players = d.players.filter(p => p.id !== x.id);
           d.excl = d.excl.filter(e => !e.includes(x.id));
         },
+        lock(x) { this.d.closed = !!x.on; }, // con la entrada cerrada nadie nuevo entra, aunque adivine el PIN
         exclude(x) {
           const d = this.d; if (lobby(d)) return lobby(d);
           if (x.a === x.b || !this.player(x.a) || !this.player(x.b)) return 'Elige dos personas distintas.';
@@ -337,6 +339,7 @@
         if (d.step % 2 === 0 && shown < d.order.length) v.finale.now = face(d.order[shown]);
       }
       if (host) {
+        v.closed = !!d.closed;
         v.players = d.players.map(p => ({ ...face(p.id), ready: !!p.fact, opened: p.opened, online: this.online.has(p.id) }));
         if (d.phase === 'drawn') { v.got = d.players.filter(p => p.got).length; v.bets = d.players.filter(p => p.guess).length; } // solo totales: nunca quién
         v.claims = this.liveClaims().map(c => ({ ...face(c.player), id: c.id, code: c.code }));
