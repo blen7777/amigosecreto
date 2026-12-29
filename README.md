@@ -59,11 +59,17 @@ Cada dirección IP puede crear 10 salas por hora y equivocarse de PIN 30 veces c
 3. Copia el contenido de `.env.example` en las variables del servicio.
 4. Genera un dominio público con el puerto `3000` y deja una sola réplica.
 
+## Copias de seguridad
+
+El servidor guarda copias comprimidas en la carpeta `copias`, junto a `DATA_FILE`: una por hora de las últimas 24 horas y una por día de los últimos 7. Se actualizan cada 10 minutos si algo cambió. Si `salas.json` falta o está dañado al arrancar, se usa la copia más nueva que sirva.
+
+Las copias están en el mismo disco: no protegen si se pierde el volumen. Para volver a una copia a mano, detén la app, descomprímela con `gunzip` y ponla en lugar de `salas.json`.
+
 ## Privacidad
 
 - El servidor envía cada pareja solo a la persona que le toca, y solo después de abrir su regalo. La pantalla del anfitrión no la recibe.
 - `data/salas.json` guarda las parejas y las pistas sin cifrar: quien administra el servidor podría leerlo.
-- Las salas se borran solas a los 90 días (o una semana después de la entrega, si es más tarde), o a los 3 días si no tienen jugadores. El anfitrión también puede borrarlas con «Borrar sala».
+- Las salas se borran solas a los 90 días (o una semana después de la entrega, si es más tarde), o a los 3 días si no tienen jugadores. El anfitrión también puede borrarlas con «Borrar sala». En las copias de seguridad pueden quedar hasta 7 días más.
 - Las pistas llegan sin nombre y el anfitrión no las ve. Se borran al anular el sorteo o al jugar otra vez.
 - Al aprobar a alguien que cambió de celular, el anfitrión no recibe su enlace ni ve su pareja. Compara el código en persona: quien entre verá a quién le regala.
 

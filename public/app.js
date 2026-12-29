@@ -233,7 +233,7 @@
       if (full !== key) {
         rescue();
         shownAt = performance.now();
-        root.innerHTML = `<div class="screen t-${tone} ${host ? 'host' : 'phone'}"><header><b>${esc(s.name)}</b>${host ? `<span>PIN ${s.pin}</span>${btn('sound', sound ? 'Sonido: sí' : 'Sonido: no', 'text')}${conn.demo ? '' : btn('full', 'Pantalla completa', 'text') + btn('link', 'Mi enlace', 'text') + btn('destroy', 'Borrar sala', 'text', 'data-sure="¿Borrar todo para siempre?"')}${exit}` : u.editing ? btn('back', 'Volver', 'text') : `<span>${esc(s.me.name)}</span>${exit}`}</header>${host ? '<div class="claims" role="status" data-p="claims"></div>' : ''}<main>${shell}</main>${host ? '' : '<div class="react" data-p="react"></div>'}<div class="toast" role="status" hidden></div></div>`;
+        root.innerHTML = `<div class="screen t-${tone} ${host ? 'host' : 'phone'}"><header><b>${esc(s.name)}</b>${host ? `<span>PIN ${s.pin}</span>${btn('sound', sound ? 'Sonido: sí' : 'Sonido: no', 'text')}${conn.demo ? '' : btn('full', 'Pantalla completa', 'text') + btn('link', 'Mi enlace', 'text') + btn('destroy', 'Borrar sala', 'text', 'data-sure="¿Borrar? No se puede deshacer"')}${exit}` : u.editing ? btn('back', 'Volver', 'text') : `<span>${esc(s.me.name)}</span>${exit}`}</header>${host ? '<div class="claims" role="status" data-p="claims"></div>' : ''}<main>${shell}</main>${host ? '' : '<div class="react" data-p="react"></div>'}<div class="toast" role="status" hidden></div></div>`;
         root.append(floats);
         key = full; last = {};
       }

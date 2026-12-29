@@ -60,3 +60,26 @@ test('solo el anfitrión borra la sala, y se borra también del disco', async ()
   assert.equal((await post('join', { pin: s.pin, name: 'Leo' }, '9.0.0.8')).code, 404);
   assert(!fs.readFileSync(DATA_FILE, 'utf8').includes(s.token));
 });
+test('copias: recupera las salas si el archivo se daña o falta, y no arranca vacío si no hay copia', async () => {
+  const d = path.join(dir, 'c'), file = path.join(d, 'salas.json'), cop = path.join(d, 'copias'), env = { PORT: PORT + 2, DATA_FILE: file };
+  const run = async f => { const p = await boot(env); try { await f(); } finally { const end = new Promise(ok => p.once('exit', ok)); p.kill(); await end; } };
+  const hay = async () => (await (await fetch(`http://127.0.0.1:${PORT + 2}/api/join`, { method: 'POST', body: JSON.stringify({ pin: '222222', name: 'Ana' }) })).json()).known;
+  const until = async f => { for (let i = 0; i < 60; i++) { if (f()) return; await new Promise(ok => setTimeout(ok, 50)); } assert.fail('no llegó'); };
+  const name = h => `salas-${new Date(Date.now() - h * 36e5).toISOString().slice(0, 13)}.json.gz`;
+  fs.mkdirSync(cop, { recursive: true });
+  fs.writeFileSync(file, JSON.stringify([sala('222222', 1, [ana])]));
+  const viejas = [200, 72, 73, 2].map(name).concat('otro.txt'); viejas.forEach(f => fs.writeFileSync(path.join(cop, f), 'x'));
+  await run(async () => { await until(() => fs.existsSync(path.join(cop, name(0))) && !fs.existsSync(path.join(cop, viejas[0]))); });
+  const left = fs.readdirSync(cop); assert(left.includes(viejas[3]) && left.includes('otro.txt') && !left.includes(viejas[0]));
+  fs.writeFileSync(file, '[{"pin":"2222'); await run(async () => assert.equal(await hay(), true)); // dañado
+  assert.equal(fs.readFileSync(file + '.danado', 'utf8'), '[{"pin":"2222');
+  fs.rmSync(file, { force: true }); await run(async () => assert.equal(await hay(), true)); // falta
+  fs.rmSync(cop, { recursive: true }); fs.writeFileSync(file, 'roto');
+  await assert.rejects(boot(env)); assert.equal(fs.readFileSync(file, 'utf8'), 'roto');
+});
+test('guarda en disco aunque la actividad no pare', async () => {
+  const s = await post('create', {}, '9.0.0.20'), j = await post('join', { pin: s.pin, name: 'Eva' }, '9.0.0.20');
+  const end = Date.now() + 2500; let ok = false;
+  while (!ok && Date.now() < end) { await post('act', { pin: s.pin, token: j.token, type: 'profile', data: { fact: 'sin parar' } }, '9.0.0.20'); ok = fs.readFileSync(DATA_FILE, 'utf8').includes(j.token); }
+  assert(ok);
+});
