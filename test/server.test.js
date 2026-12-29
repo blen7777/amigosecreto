@@ -4,6 +4,8 @@ const PORT = 20000 + Math.floor(Math.random() * 20000), HOST = `http://127.0.0.1
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'amigo-')), DATA_FILE = path.join(dir, 'salas.json');
 const sala = (pin, dias, players) => ({ pin, hostToken: 'h' + pin, createdAt: Date.now() - dias * 864e5, phase: 'lobby', name: 'x', budget: '', date: '', players, excl: [], quiz: null, order: [], step: 0 });
 const ana = { id: 'a', token: 'ta', name: 'Ana', avatar: 0, fact: '', wishes: [], score: 0, opened: false, to: null };
+const DB = DATA_FILE.replace('.json', '.db');
+const disk = f => ['', '-wal'].map(x => { try { return fs.readFileSync(f + x, 'latin1'); } catch { return ''; } }).join('');
 let proc;
 const boot = async env => {
   const p = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], { env: { ...process.env, ...env } });
@@ -58,7 +60,7 @@ test('solo el anfitrión borra la sala, y se borra también del disco', async ()
   assert.equal((await post('act', { pin: s.pin, token: j.token, type: 'destroy' }, '9.0.0.8')).code, 400);
   assert.equal((await post('act', { pin: s.pin, token: s.token, type: 'destroy' }, '9.0.0.8')).code, 200);
   assert.equal((await post('join', { pin: s.pin, name: 'Leo' }, '9.0.0.8')).code, 404);
-  assert(!fs.readFileSync(DATA_FILE, 'utf8').includes(s.token));
+  assert(!disk(DB).includes(s.token) && !disk(DB).includes(j.token));
 });
 test('copias: recupera las salas si el archivo se daña o falta, y no arranca vacío si no hay copia', async () => {
   const d = path.join(dir, 'c'), file = path.join(d, 'salas.json'), cop = path.join(d, 'copias'), env = { PORT: PORT + 2, DATA_FILE: file };
@@ -71,15 +73,30 @@ test('copias: recupera las salas si el archivo se daña o falta, y no arranca va
   const viejas = [200, 72, 73, 2].map(name).concat('otro.txt'); viejas.forEach(f => fs.writeFileSync(path.join(cop, f), 'x'));
   await run(async () => { await until(() => fs.existsSync(path.join(cop, name(0))) && !fs.existsSync(path.join(cop, viejas[0]))); });
   const left = fs.readdirSync(cop); assert(left.includes(viejas[3]) && left.includes('otro.txt') && !left.includes(viejas[0]));
-  fs.writeFileSync(file, '[{"pin":"2222'); await run(async () => assert.equal(await hay(), true)); // dañado
-  assert.equal(fs.readFileSync(file + '.danado', 'utf8'), '[{"pin":"2222');
-  fs.rmSync(file, { force: true }); await run(async () => assert.equal(await hay(), true)); // falta
-  fs.rmSync(cop, { recursive: true }); fs.writeFileSync(file, 'roto');
-  await assert.rejects(boot(env)); assert.equal(fs.readFileSync(file, 'utf8'), 'roto');
+  const db = path.join(d, 'salas.db'), wipe = () => ['', '-wal', '-shm'].forEach(x => fs.rmSync(db + x, { force: true }));
+  assert(!fs.existsSync(file) && fs.existsSync(file + '.antes')); // ya se importó
+  await run(async () => assert.equal(await hay(), true)); // arranque normal
+  wipe(); fs.writeFileSync(db, 'esto no es una base de datos'.repeat(9)); await run(async () => assert.equal(await hay(), true)); // dañada
+  assert(fs.readFileSync(db + '.danada', 'utf8').startsWith('esto no es'));
+  wipe(); await run(async () => assert.equal(await hay(), true)); // falta
+  wipe(); fs.writeFileSync(file, '[{"pin":"2222'); await run(async () => assert.equal(await hay(), true)); // archivo anterior dañado
+  fs.writeFileSync(file, '[]'); fs.utimesSync(file, 1, 1); await run(async () => assert.equal(await hay(), true)); // un archivo más viejo que la base se ignora
+  fs.writeFileSync(file, '[]'); fs.utimesSync(file, new Date(), new Date(Date.now() + 5000)); await run(async () => assert.notEqual(await hay(), true)); // uno más nuevo manda
+  fs.rmSync(cop, { recursive: true }); wipe();
+  fs.writeFileSync(db, 'rota'.repeat(99)); await assert.rejects(boot(env)); assert.equal(fs.readFileSync(db, 'utf8'), 'rota'.repeat(99)); // sin copias no se toca nada
+  wipe(); fs.writeFileSync(file, 'roto'); await assert.rejects(boot(env)); assert.equal(fs.readFileSync(file, 'utf8'), 'roto');
 });
 test('guarda en disco aunque la actividad no pare', async () => {
   const s = await post('create', {}, '9.0.0.20'), j = await post('join', { pin: s.pin, name: 'Eva' }, '9.0.0.20');
   const end = Date.now() + 2500; let ok = false;
-  while (!ok && Date.now() < end) { await post('act', { pin: s.pin, token: j.token, type: 'profile', data: { fact: 'sin parar' } }, '9.0.0.20'); ok = fs.readFileSync(DATA_FILE, 'utf8').includes(j.token); }
+  while (!ok && Date.now() < end) { await post('act', { pin: s.pin, token: j.token, type: 'profile', data: { fact: 'sin parar' } }, '9.0.0.20'); ok = disk(DB).includes(j.token); }
   assert(ok);
+});
+test('si el proceso muere de golpe no se pierde lo guardado', async () => {
+  const f = path.join(dir, 'golpe.json'), env = { PORT: PORT + 3, DATA_FILE: f }, call = async (p, b) => (await fetch(`http://127.0.0.1:${PORT + 3}/api/${p}`, { method: 'POST', body: JSON.stringify(b) })).json();
+  let p = await boot(env); const s = await call('create', {}); await call('join', { pin: s.pin, name: 'Eva' });
+  await new Promise(ok => setTimeout(ok, 1400));
+  let end = new Promise(ok => p.once('exit', ok)); p.kill('SIGKILL'); await end;
+  p = await boot(env); assert.equal((await call('join', { pin: s.pin, name: 'Eva' })).known, true);
+  end = new Promise(ok => p.once('exit', ok)); p.kill(); await end;
 });

@@ -4,7 +4,7 @@ Sorteo de amigo secreto en vivo. El anfitrión proyecta la sala; cada persona en
 
 ## Usarlo
 
-Requiere Node 18 o superior. No tiene dependencias.
+Requiere Node 22.13 o superior (usa el SQLite que trae incluido). No tiene dependencias.
 
 ```bash
 npm start      # http://localhost:3000
@@ -39,7 +39,7 @@ Sirve cualquier hosting que ejecute Node o Docker, con **una sola instancia** (l
 | Variable | Para qué | Valor por defecto |
 | --- | --- | --- |
 | `PORT` | Puerto | `3000` |
-| `DATA_FILE` | Archivo donde se guardan las salas | `data/salas.json` |
+| `DATA_FILE` | Dónde se guardan las salas: la base queda en la misma ruta, con extensión `.db` | `data/salas.json` |
 | `PUBLIC_URL` | Dirección del QR si el anfitrión entra por `localhost` | IP de la red local |
 | `TRUST_PROXY` | Ponla en `1` si hay un proxy delante (casi todos los hostings), o en el nombre de la cabecera que trae la IP del visitante (`x-real-ip` en Railway); sin ella, los límites cuentan a todos como una sola persona | desactivada |
 
@@ -61,14 +61,16 @@ Cada dirección IP puede crear 10 salas por hora y equivocarse de PIN 30 veces c
 
 ## Copias de seguridad
 
-El servidor guarda copias comprimidas en la carpeta `copias`, junto a `DATA_FILE`: una por hora de las últimas 24 horas y una por día de los últimos 7. Se actualizan cada 10 minutos si algo cambió. Si `salas.json` falta o está dañado al arrancar, se usa la copia más nueva que sirva.
+El servidor guarda copias comprimidas en la carpeta `copias`, junto a la base de datos: una por hora de las últimas 24 horas y una por día de los últimos 7. Se actualizan cada 10 minutos si algo cambió. Si la base falta o está dañada al arrancar, se usa la copia más nueva que sirva; la base dañada queda aparte como `salas.db.danada`.
 
-Las copias están en el mismo disco: no protegen si se pierde el volumen. Para volver a una copia a mano, detén la app, descomprímela con `gunzip` y ponla en lugar de `salas.json`.
+Las copias están en el mismo disco: no protegen si se pierde el volumen. Para volver a una copia a mano, detén la app, borra `salas.db`, `salas.db-wal` y `salas.db-shm`, descomprime la copia con `gunzip` y déjala como `salas.json`: se importa al arrancar.
+
+Las versiones anteriores guardaban todo en `salas.json`. Se importa solo la primera vez y queda como `salas.json.antes` por 7 días.
 
 ## Privacidad
 
 - El servidor envía cada pareja solo a la persona que le toca, y solo después de abrir su regalo. La pantalla del anfitrión no la recibe.
-- `data/salas.json` guarda las parejas y las pistas sin cifrar: quien administra el servidor podría leerlo.
+- `data/salas.db` guarda las parejas y las pistas sin cifrar: quien administra el servidor podría leerlo.
 - Las salas se borran solas a los 90 días (o una semana después de la entrega, si es más tarde), o a los 3 días si no tienen jugadores. El anfitrión también puede borrarlas con «Borrar sala». En las copias de seguridad pueden quedar hasta 7 días más.
 - Las pistas llegan sin nombre y el anfitrión no las ve. Se borran al anular el sorteo o al jugar otra vez.
 - Al aprobar a alguien que cambió de celular, el anfitrión no recibe su enlace ni ve su pareja. Compara el código en persona: quien entre verá a quién le regala.
@@ -76,7 +78,8 @@ Las copias están en el mismo disco: no protegen si se pierde el volumen. Para v
 ## Código
 
 - `public/engine.js`: reglas, puntos y sorteo. No depende de la red ni de la pantalla.
-- `server.js`: HTTP, estado en vivo (SSE) y guardado.
+- `server.js`: HTTP y estado en vivo (SSE).
+- `store.js`: base de datos y copias de seguridad.
 - `public/app.js`: pantallas del anfitrión y del celular.
 - `public/espera.js`: juego de la sala de espera.
 - `public/online.js`: inicio, sesiones y conexión con el servidor.

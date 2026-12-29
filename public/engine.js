@@ -51,7 +51,7 @@
   }
 
   class Room {
-    /* hooks: rand(n) entero 0..n-1 · id() texto único · changed() avisa que hay que reenviar el estado
+    /* hooks: rand(n) entero 0..n-1 · id() texto único · changed(guardar = true) avisa que hay que reenviar el estado
        · react({e, name}) opcional: una reacción para la pantalla del anfitrión */
     constructor(data, hooks) {
       this.h = hooks;
@@ -302,11 +302,12 @@
     }
 
     clearNotes(p) { p.thread = []; p.seenIn = p.seenOut = 0; p.muted = p.got = false; p.guess = null; }
-    setStage(on) { this.stage = on; this.h.changed(); }
+    setStage(on) { this.stage = on; this.h.changed(false); }
     setOnline(id, on) {
+      const was = this.d.phase;
       on ? this.online.add(id) : this.online.delete(id);
       if (!on) this.maybeClose();
-      this.h.changed();
+      this.h.changed(this.d.phase !== was); // quién está conectado no se guarda
     }
 
     /* Lo que puede ver cada quien. La pareja de alguien solo viaja a esa persona, y solo después de abrir su regalo.

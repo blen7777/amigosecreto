@@ -1,12 +1,13 @@
-/* Servidor sin dependencias: Node 18+. Estado en vivo por SSE, acciones por POST. */
-const http = require('http'), fs = require('fs'), os = require('os'), path = require('path'), crypto = require('crypto'), zlib = require('zlib');
-const { Room, expires } = require('./public/engine.js');
+/* Servidor sin dependencias: Node 22.13+. Estado en vivo por SSE, acciones por POST. */
+const http = require('http'), fs = require('fs'), os = require('os'), path = require('path'), crypto = require('crypto');
+const { Room, expires } = require('./public/engine.js'), createStore = require('./store.js');
 
 const PORT = process.env.PORT || 3000;
 const DATA = process.env.DATA_FILE || path.join(__dirname, 'data', 'salas.json');
 const EMPTY_DAYS = 3, MAX_ROOMS = 2000;
 const MAX_CREATE = 10, MAX_BAD_PINS = 30; // por dirección IP: salas por hora y PIN equivocados cada 10 minutos
 const rooms = new Map(); // pin -> { room, clients:Set<{res, token, pid}> }
+const store = createStore(DATA, pin => rooms.has(pin) ? rooms.get(pin).room.d : undefined);
 
 const lan = () => {
   const all = Object.values(os.networkInterfaces()).flat().filter(i => i.family === 'IPv4' && !i.internal).map(i => i.address);
@@ -20,7 +21,7 @@ function add(pin, make) {
   entry.room = make({
     rand: n => crypto.randomInt(n),
     id: () => crypto.randomBytes(16).toString('hex'),
-    changed: () => { if (rooms.get(pin) === entry) { push(entry); save(); } },
+    changed: (keep = true) => { if (rooms.get(pin) === entry) { push(entry); if (keep) store.save(pin); } },
     react: r => { for (const c of entry.clients) if (c.token === entry.room.d.hostToken) c.res.write(`event: react\ndata: ${JSON.stringify(r)}\n\n`); },
   });
   rooms.set(pin, entry);
@@ -39,63 +40,7 @@ function drop(pin) {
   clearTimeout(e.room.timer);
   for (const c of e.clients) c.res.end('event: gone\ndata: {}\n\n');
 }
-let saving = null;
-function save(now) { // como mucho una escritura por segundo; no se reinicia la espera, o con mucha gente nunca se guardaría
-  if (saving && !now) return;
-  clearTimeout(saving); saving = null;
-  const write = () => {
-    fs.mkdirSync(path.dirname(DATA), { recursive: true });
-    fs.writeFileSync(DATA + '.tmp', JSON.stringify([...rooms.values()].map(e => e.room.d)), { mode: 0o600 });
-    fs.renameSync(DATA + '.tmp', DATA);
-  };
-  if (now) write(); else saving = setTimeout(() => { saving = null; try { write(); } catch (e) { console.error('No se pudo guardar:', e.message); } }, 1000);
-}
-
-/* ---------- copias de seguridad ----------
-   Cada 10 minutos, si algo cambió, se actualiza la copia de la hora en curso (copias/salas-AAAA-MM-DDTHH.json.gz, en hora UTC).
-   Quedan las de las últimas 24 horas y la última de cada día, por 7 días. */
-const COPIES = path.join(path.dirname(DATA), 'copias'), COPY = /^salas-(\d{4}-\d\d-\d\d)T(\d\d)\.json\.gz$/;
-const copies = () => { try { return fs.readdirSync(COPIES).filter(f => COPY.test(f)).sort().reverse(); } catch { return []; } }; // la más nueva primero
-let copied = 0, copying = false;
-async function backup() {
-  if (copying) return;
-  copying = true;
-  try {
-    const { mtimeMs } = await fs.promises.stat(DATA);
-    if (mtimeMs !== copied) {
-      const file = path.join(COPIES, `salas-${new Date().toISOString().slice(0, 13)}.json.gz`);
-      const zip = await new Promise((ok, no) => fs.readFile(DATA, (e, raw) => e ? no(e) : zlib.gzip(raw, (e2, z) => e2 ? no(e2) : ok(z))));
-      await fs.promises.mkdir(COPIES, { recursive: true });
-      await fs.promises.writeFile(file + '.tmp', zip, { mode: 0o600 });
-      await fs.promises.rename(file + '.tmp', file);
-      copied = mtimeMs;
-    }
-    const now = Date.now(), days = new Set();
-    for (const f of copies()) {
-      const [, day, h] = f.match(COPY), age = now - Date.parse(`${day}T${h}:00:00Z`), first = !days.has(day);
-      days.add(day);
-      if (age > 7 * 864e5 || (age > 864e5 && !first)) await fs.promises.unlink(path.join(COPIES, f));
-    }
-  } catch (e) { if (e.code !== 'ENOENT') console.error('No se pudo hacer la copia:', e.message); } finally { copying = false; }
-}
-/* Si el archivo falta o está dañado, se usa la copia más nueva que se pueda leer. */
-function load() {
-  const parse = s => { const l = JSON.parse(s); if (!Array.isArray(l)) throw new Error('no es una lista de salas'); return l; };
-  let broken = false;
-  try { return parse(fs.readFileSync(DATA, 'utf8')); } catch (e) {
-    broken = e.code !== 'ENOENT';
-    if (e.code && broken) throw e; // no se puede leer el disco: mejor no arrancar que empezar vacío y sobrescribir
-    if (broken) { console.error('El archivo de salas está dañado:', e.message); fs.copyFileSync(DATA, DATA + '.danado'); }
-  }
-  for (const f of copies()) try {
-    const list = parse(zlib.gunzipSync(fs.readFileSync(path.join(COPIES, f))));
-    console.error(`Salas recuperadas de la copia ${f}`);
-    return list;
-  } catch (e) { console.error(`La copia ${f} no sirve:`, e.message); }
-  if (broken) throw new Error('El archivo de salas está dañado y no hay copias. Está guardado como ' + DATA + '.danado');
-  return [];
-}
-for (const d of load()) if (Date.now() < expires(d)) add(d.pin, h => new Room(d, h));
+for (const d of store.load()) if (Date.now() < expires(d)) add(d.pin, h => new Room(d, h)); else store.save(d.pin);
 
 /* ---------- limpieza y límites ---------- */
 const hits = new Map(); // clave -> { n, until }
@@ -111,17 +56,15 @@ const ipOf = req => (IP_HEADER && String(req.headers[IP_HEADER] || '').split(','
 function sweep() {
   const now = Date.now();
   for (const [k, h] of hits) if (h.until < now) hits.delete(k);
-  let removed = false;
   for (const [pin, e] of rooms) {
     const days = (now - e.room.d.createdAt) / 864e5;
     if (now < expires(e.room.d) && (days < EMPTY_DAYS || e.room.d.players.length || e.clients.size)) continue;
-    drop(pin); removed = true;
+    drop(pin); store.save(pin);
   }
-  if (removed) save();
 }
 sweep();
-backup();
-setInterval(() => { sweep(); backup(); }, 600000).unref();
+store.copy(rooms.keys());
+setInterval(() => { sweep(); store.copy(rooms.keys()); }, 600000).unref();
 
 /* ---------- http ---------- */
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2' };
@@ -162,7 +105,7 @@ const server = http.createServer(async (req, res) => {
         h.n++;
         let pin; do pin = String(crypto.randomInt(100000, 1000000)); while (rooms.has(pin));
         const e = add(pin, h => Room.create(b, pin, h));
-        save();
+        store.save(pin);
         return json(res, 200, { pin, token: e.room.d.hostToken });
       }
       if (url.pathname === '/api/claim') return json(res, 200, { state: entry ? entry.room.claimState(String(b.token)) : 'no' });
@@ -174,7 +117,7 @@ const server = http.createServer(async (req, res) => {
         if (r.error && url.pathname === '/api/recover') h.n++;
         return json(res, r.error ? 400 : 200, r);
       }
-      if (url.pathname === '/api/act' && b.type === 'destroy' && entry && b.token === entry.room.d.hostToken) { drop(entry.room.d.pin); save(true); return json(res, 200, { ok: true }); }
+      if (url.pathname === '/api/act' && b.type === 'destroy' && entry && b.token === entry.room.d.hostToken) { drop(entry.room.d.pin); store.erase(entry.room.d.pin); return json(res, 200, { ok: true }); }
       // Misma respuesta si falla el PIN o la clave: así no sirve para averiguar qué PIN existen.
       if (url.pathname === '/api/act') { const r = entry ? entry.room.act(String(b.token), String(b.type), b.data || {}) : { error: 'Acción no permitida.' }; return json(res, r.error ? 400 : 200, r); }
     }
@@ -187,5 +130,5 @@ const server = http.createServer(async (req, res) => {
   } catch { if (!res.headersSent) json(res, 400, { error: 'Solicitud no válida.' }); else res.end(); }
 });
 
-for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => { try { save(true); } finally { process.exit(0); } });
+for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => { try { store.close(); } finally { process.exit(0); } });
 server.listen(PORT, () => console.log(`\nAmigo secreto listo\n  Anfitrión:  http://localhost:${PORT}\n  Celulares:  ${publicUrl()}\n`));
