@@ -125,11 +125,13 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && url.pathname === '/api/info') return json(res, 200, { url: publicUrl() });
     if (req.method === 'POST' && url.pathname.startsWith('/api/')) {
       const b = await readBody(req), entry = rooms.get(String(b.pin));
-      if (url.pathname === '/api/stats' && ADMIN_KEY.length >= 16) {
+      if ((url.pathname === '/api/stats' || url.pathname === '/api/host') && ADMIN_KEY.length >= 16) {
         const h = hit('panel ' + ipOf(req), 600000);
         if (h.n >= 10) return json(res, 429, { error: 'Demasiados intentos. Espera unos minutos.' });
         if (!crypto.timingSafeEqual(digest(b.key), digest(ADMIN_KEY))) { h.n++; return json(res, 403, { error: 'Clave incorrecta.' }); }
-        return json(res, 200, stats());
+        if (url.pathname === '/api/stats') return json(res, 200, stats());
+        // Para quien administra el sitio y perdió el navegador donde creó su sala.
+        return entry ? json(res, 200, { token: entry.room.d.hostToken }) : json(res, 404, { error: 'No existe una sala con ese PIN.' });
       }
       if (url.pathname === '/api/create') {
         const h = hit('crear ' + ipOf(req), 5 * 3600000);

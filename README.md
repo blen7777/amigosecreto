@@ -30,6 +30,8 @@ El anfitrión puede cambiar el día, la hora, el lugar y el presupuesto en «Dat
 
 Entre el sorteo y la entrega pueden pasar días. Cada persona vuelve desde el mismo navegador («Tus salas») o con su enlace personal, que puede guardar en WhatsApp. Si cambió de celular y no lo tiene, entra con el PIN, escribe el mismo nombre y pulsa «Ya estaba en esta sala»; el anfitrión compara el código y aprueba.
 
+Si el anfitrión perdió el navegador donde creó la sala, quien administra el sitio puede abrirla desde `/panel.html` con `ADMIN_KEY` y el PIN.
+
 Mientras la pantalla del anfitrión está abierta, los celulares pueden mandarle reacciones.
 
 ## Publicarlo en internet

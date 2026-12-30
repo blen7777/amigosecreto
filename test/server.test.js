@@ -122,3 +122,10 @@ test('frenos: acciones por persona y pantallas abiertas por persona', async () =
   await new Promise(ok => setTimeout(ok, 200)); assert.equal((await post('stats', { key: CLAVE }, '9.0.0.41')).screens, 0);
 });
 test('las páginas de privacidad y panel cargan', async () => { for (const p of ['/privacidad.html', '/panel.html', '/panel.js']) assert.equal(await raw(p), 200); });
+test('con la clave del panel se recupera el acceso de anfitrión', async () => {
+  const s = await post('create', {}, '9.0.0.30');
+  assert.equal((await post('host', { pin: s.pin, key: 'otra' }, '9.0.0.88')).code, 403);
+  assert.equal((await post('host', { pin: s.pin }, '9.0.0.88')).code, 403);
+  assert.equal((await post('host', { pin: '000000', key: CLAVE }, '9.0.0.88')).code, 404);
+  assert.equal((await post('host', { pin: s.pin, key: CLAVE }, '9.0.0.88')).token, s.token);
+});
